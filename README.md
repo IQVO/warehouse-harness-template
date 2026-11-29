@@ -27,6 +27,12 @@ rm -rf .git && git init
 bash scripts/new-service.sh <service-name> <richest-domain-aggregate-pkg> [<wms|wes> <event-context>]
 ```
 
+The scaffold keeps the fleet rules, the sensors, `templates/` (the copy-and-adopt source) and `HARNESS.md`,
+but not the template's own tooling (`tools/`, `benchmarks/`, `scripts/harness-audit.py`,
+`scripts/harness-health.py`, the scaffolder and its self-test): `new-service.sh` removes them, and the
+scaffold self-test fails if any is left. An existing repo is migrated from a template checkout
+(`python3 tools/migrate_v3.py --repo <path>`), never with a copy of `tools/`.
+
 Kafka-publishing/consuming services pass the last two arguments: the
 script then generates the fleet-mandatory CloudEvents 1.0 helper
 (`internal/adapters/kafka/cloudevents/`). CloudEvents is the only event

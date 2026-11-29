@@ -54,6 +54,12 @@ bash scripts/new-service.sh selftest stock >"$work/new-service.log" 2>&1 || { ca
 grep -E 'generated|kept|substituted' "$work/new-service.log"
 
 [[ ! -e .github/workflows/selftest.yml ]] || fail "a scaffold must not keep the template-only selftest.yml"
+# The template's own tooling never reaches a service either (HARNESS.md, "Template tooling that must NOT be copied"):
+# tools/ (migrate_v3/v4, harness_eval*, harness_probe bring or measure an existing repo against the template),
+# benchmarks/wms-bench/, the fleet audit/health scripts, and the scaffolder and its self-test themselves.
+for p in tools benchmarks scripts/new-service.sh scripts/scaffold-selftest.sh scripts/harness-audit.py scripts/harness-health.py; do
+  [[ ! -e "$p" ]] || fail "a scaffold must not keep the template-only $p"
+done
 python3 scripts/harness/repo_lint.py >"$work/repo-lint.log" 2>&1 || true   # a fresh scaffold is red by design (no web/, MEASURED_* placeholders)
 if grep -q 'selftest.yml' "$work/repo-lint.log"; then cat "$work/repo-lint.log"; fail "repo_lint flags selftest.yml on a fresh scaffold"; fi
 # expect_guide <dir> <kafka|nokafka>: CLAUDE.md is rendered from CLAUDE.md.template and AGENTS.md links to it
@@ -109,7 +115,9 @@ for s in repo_lint.py test_repo_lint.py; do
   grep -qF "python3 scripts/harness/$s" <<<"$gl_job" || fail "the scaffold's guide-lint job does not run $s (R11 claim)"
 done
 cp CLAUDE.md "$work/claude-first.md"
-bash scripts/new-service.sh selftest stock >"$work/new-service-rerun.log" 2>&1 || { cat "$work/new-service-rerun.log"; fail "re-running new-service.sh failed"; }
+# The scaffold carries no scaffolder (template-only tooling is removed), so the re-run comes from the template
+# checkout, exactly as it would for a real service.
+bash "$template_root/scripts/new-service.sh" selftest stock >"$work/new-service-rerun.log" 2>&1 || { cat "$work/new-service-rerun.log"; fail "re-running new-service.sh failed"; }
 cmp -s CLAUDE.md "$work/claude-first.md" || fail "re-running new-service.sh overwrote the service's CLAUDE.md"
 [[ -L AGENTS.md ]] || fail "re-running new-service.sh broke the AGENTS.md symlink"
 
