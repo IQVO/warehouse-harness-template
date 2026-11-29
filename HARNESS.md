@@ -416,7 +416,10 @@ Runtime notes (verified against real runs, 2026-10-03):
 Template tooling that must NOT be copied into an instantiated service: `tools/` (`migrate_v3.py`, `migrate_v4.py`,
 `harness_eval.py`/`harness_eval2.py`/`harness_probe.py`, brings/measures an existing repo against the template),
 `benchmarks/wms-bench/` (evaluates repos FROM the template, not a per-repo artifact), `scripts/harness-audit.py`,
-`scripts/harness-health.py`, `scripts/new-service.sh`.
+`scripts/harness-health.py`, `scripts/new-service.sh` and `scripts/scaffold-selftest.sh` (the scaffolder and the
+template's own gate). `scripts/new-service.sh` removes all of them from a scaffold; `scripts/scaffold-selftest.sh`
+asserts it (until 2026-11-29 only `selftest.yml` and `CLAUDE.md.template` were removed, and every scaffolded
+service carried the rest).
 Run `python3 tools/migrate_v3.py --repo <path>` then `python3 tools/migrate_v4.py --repo <path>` to (re)apply the
 managed files to an existing service; both are idempotent and together are the engine of the weekly template sync.
 `INCIDENTS.md` is one of those managed files (`V4_MANAGED`): it is fleet-shared, edited in this repository first, and
