@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {app.kubernetes.io/component: api}
+spec:
+  selector:
+    matchLabels:
+      {{- include "demo.selector" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        {{- include "demo.selector" . | nindent 8 }}
+        app.kubernetes.io/component: api
+    spec:
+      containers:
+        - name: api
+          image: {{ include "demo.image" .Values.image }}
+          ports:
+            - {name: http, containerPort: 8080}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector:
+    {{- include "demo.selector" . | nindent 4 }}
+    app.kubernetes.io/component: api
+  ports: [{port: 80, targetPort: http}]
+{{- if .Values.gatewayApi.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  parentRefs: {{ toJson .Values.gatewayApi.parentRefs }}
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /api/demo}}]
+      backendRefs: [{name: {{ .Release.Name }}, port: 80}]
+{{- end }}

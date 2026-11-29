@@ -1,0 +1,60 @@
+{{- if or .Values.mcp.enabled .Values.a2a.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-agents
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/component: agents}
+  template:
+    metadata:
+      labels:
+        {{- include "demo.selector" . | nindent 8 }}
+        app.kubernetes.io/component: agents
+    spec:
+      containers:
+        {{- if .Values.mcp.enabled }}
+        - name: mcp
+          image: {{ include "demo.image" .Values.image }}
+          ports: [{name: mcp, containerPort: 8090}]
+        {{- end }}
+        {{- if .Values.a2a.enabled }}
+        - name: a2a
+          image: {{ include "demo.image" .Values.image }}
+          ports: [{name: a2a, containerPort: 8093}]
+        {{- end }}
+{{- end }}
+{{- if .Values.mcp.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-mcp
+spec:
+  selector:
+    {{- include "demo.selector" . | nindent 4 }}
+    app.kubernetes.io/component: agents
+  ports: [{port: 8090, targetPort: mcp}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ .Release.Name }}-mcp
+spec:
+  parentRefs: {{ toJson .Values.mcp.route.parentRefs }}
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /api/mcp/demo}}]
+      backendRefs: [{name: {{ .Release.Name }}-mcp, port: 8090}]
+{{- end }}
+{{- if .Values.a2a.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-a2a
+spec:
+  selector:
+    {{- include "demo.selector" . | nindent 4 }}
+    app.kubernetes.io/component: agents
+  ports: [{port: 8093, targetPort: a2a}]
+{{- end }}
