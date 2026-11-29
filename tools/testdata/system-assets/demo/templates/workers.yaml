@@ -1,0 +1,59 @@
+{{- if .Values.analytics.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-projector
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/component: analytics-projector}
+  template:
+    metadata:
+      labels:
+        {{- include "demo.selector" . | nindent 8 }}
+        app.kubernetes.io/component: analytics-projector
+    spec:
+      containers:
+        - name: projector
+          image: {{ include "demo.image" .Values.image }}
+          ports: [{name: admin, containerPort: 8091}]
+{{- end }}
+{{- if .Values.relay.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-relay
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/component: relay}
+  template:
+    metadata:
+      labels:
+        {{- include "demo.selector" . | nindent 8 }}
+        app.kubernetes.io/component: relay
+    spec:
+      containers:
+        - name: relay
+          image: {{ include "demo.image" .Values.image }}
+{{- end }}
+{{- if .Values.sweeps.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-sweeps
+spec:
+  schedule: "*/5 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- include "demo.selector" . | nindent 12 }}
+            app.kubernetes.io/component: sweeps
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: sweeps
+              image: {{ include "demo.image" .Values.image }}
+{{- end }}

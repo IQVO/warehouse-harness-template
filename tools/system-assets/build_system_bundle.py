@@ -14,6 +14,10 @@ Inputs
     (read with `git show <tag>:<path>`, no checkout).
   * the released Helm chart          - oci://ghcr.io/iqvo/<app> --version <version>
     (its version MUST equal <version>: MC-5, version == chart version).
+  * IQVO/warehouse-infra origin/develop - the value files ArgoCD feeds the app (helm-values/_platform.yaml,
+    helm-values/<app>.yaml, helm-values/kind-resources/<app>.yaml, then the Terraform valuesObject's image
+    repositories): the released chart is rendered with them (`helm template`) into application.yaml
+    `containers:` (STANDARD D-11). Read with `git show`, never applied.
   * the live k3s cluster              - MCP tools/resources/prompts lists and the
     served A2A Agent Card, fetched through `kubectl port-forward`, ONLY after
     proving every serving pod runs the tag's commit.
@@ -29,6 +33,8 @@ any dangling reference or uncovered published/consumed event aborts the build.
 Usage
   build_system_bundle.py --app <repo> [--version X.Y.Z] [--repo <clone or worktree of the app>]
                          [--overlay PATH] [--namespace warehouse-systems] [--strict]
+                         [--infra <warehouse-infra clone>] [--infra-ref origin/develop]
+                         [--check-overlay | --print-containers]
 
 Run it against a WORKTREE of the app off origin/develop (--repo): git objects of the tag are read
 from it and system/<version>/ is written into it, ready for a PR. Never against a dirty main checkout.
@@ -60,6 +66,8 @@ import derive_tags  # noqa: E402  (same folder)
 HOME = pathlib.Path.home()
 FLEET = pathlib.Path(os.environ.get("WAREHOUSE_SYSTEMS_HOME", HOME / "warehouse-systems"))
 ECOSYSTEM = FLEET / "ecosystem"
+INFRA = FLEET / "warehouse-infra"
+STANDARD_VERSION = "v0.5"
 OVERLAY_NAME = "interactions.overlay.yaml"
 OCI = "oci://ghcr.io/iqvo"
 GITHUB_ORG = "IQVO"
@@ -133,6 +141,240 @@ class Release:
         if str(chart.get("version")) != self.version:
             raise BuildError(f"released chart version {chart.get('version')} != {self.version} (MC-5)")
         return chart
+
+    def technology(self) -> dict[str, str]:
+        """Implementation technology per container kind, from the files at the tag (no guessing beyond them)."""
+        backend = "Go" if self.has("go.mod") else "Node.js" if self.has("package.json") else "container"
+        web = "web"
+        if self.has("web/package.json"):
+            pkg = json.loads(self.show("web/package.json"))
+            deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
+            web = "React" if "react" in deps else "TypeScript"
+        return {"application": backend, "worker": backend, "agent": backend, "frontend": web,
+                "database": "PostgreSQL", "cache": "Redis"}
+
+
+# --------------------------------------------------------------------------- containers (C4, Part D D-11)
+#
+# What deploys, read from git: the RELEASED OCI chart rendered with `helm template` and the value files
+# warehouse-infra feeds the app's ArgoCD Application (terraform/modules/application: _platform.yaml, then
+# <app>.yaml, then kind-resources/<app>.yaml, then the valuesObject Terraform sets: image repositories).
+# No cluster is read here.
+
+INFRA_VALUES_DIR = "helm-values"
+CHART_API_VERSIONS = ("gateway.networking.k8s.io/v1", "gateway.networking.k8s.io/v1/HTTPRoute",
+                      "configuration.konghq.com/v1", "configuration.konghq.com/v1/KongPlugin")
+WORKLOAD_RUNTIME = {"Deployment": "deployment", "StatefulSet": "statefulset", "CronJob": "cronjob", "Job": "job"}
+KONG_GATEWAY = "warehouse-gateway"
+VALUES_DUMP = "zz-system-assets-values.yaml"
+VALUES_DUMP_KIND = "SystemAssetsRenderedValues"
+RENDER_TAG = "release-render"  # image tags are stripped from the output; any fixed tag keeps it deterministic
+
+
+class InfraValues:
+    """warehouse-infra at a ref (default origin/develop), read with `git show` (no checkout)."""
+
+    def __init__(self, repo: pathlib.Path, app: str, ref: str = "origin/develop", fetch: bool = True):
+        self.repo, self.app, self.ref = repo, app, ref
+        if fetch:
+            run("git", "-C", str(repo), "fetch", "--quiet", "origin")
+
+    def _show(self, path: str) -> str | None:
+        res = subprocess.run(["git", "-C", str(self.repo), "show", f"{self.ref}:{path}"], capture_output=True, text=True)
+        return res.stdout if res.returncode == 0 else None
+
+    def _blob(self, path: str) -> str:
+        return run("git", "-C", str(self.repo), "rev-parse", f"{self.ref}:{path}").strip()
+
+    def value_files(self) -> list[tuple[str, str, str]]:
+        """(path, text, blob sha) in ArgoCD's order, lowest precedence first. The app file is mandatory."""
+        out = []
+        for path, required in ((f"{INFRA_VALUES_DIR}/_platform.yaml", False), (f"{INFRA_VALUES_DIR}/{self.app}.yaml", True),
+                               (f"{INFRA_VALUES_DIR}/kind-resources/{self.app}.yaml", False)):
+            text = self._show(path)
+            if text is None:
+                if required:
+                    raise BuildError(f"warehouse-infra {self.ref} has no {path}: the app is not deployed by it")
+                continue
+            out.append((path, text, self._blob(path)))
+        return out
+
+    def values_object(self) -> dict:
+        """The image part of the Application's valuesObject (terraform/modules/application, 20-apps/main.tf)."""
+        apps = yaml.safe_load(self._show("terraform/apps.yaml") or "{}") or {}
+        entry = (apps.get("applications") or {}).get(self.app) or {}
+        variables = self._show("terraform/20-apps/variables.tf") or ""
+        m = re.search(r'variable "image_registry" \{.*?default\s*=\s*"([^"]+)"', variables, re.S)
+        return terraform_values_object(self.app, entry, m.group(1) if m else "ghcr.io/iqvo/warehouse-infra")
+
+
+def terraform_values_object(app: str, entry: dict, prefix: str) -> dict:
+    """Mirror of the module's application_values for the image keys (tags are a fixed placeholder)."""
+    own = {"repository": f"{prefix}/{app}", "tag": RENDER_TAG}
+    fe = {"repository": f"{prefix}/{app}-frontend", "tag": RENDER_TAG}
+    values: dict = {}
+    if entry.get("build_image", True) or entry.get("publish_image", False):
+        values["image"] = dict(own)
+    if entry.get("site"):
+        values["image"] = dict(fe)
+    elif entry.get("web_path"):
+        values["web"] = {"image": dict(fe)}
+    elif entry.get("frontend_remote"):
+        values["frontend"] = {"image": dict(fe)}
+    return values
+
+
+def render_chart(chart_dir: pathlib.Path, release: str, namespace: str,
+                 value_texts: list[str]) -> tuple[list[dict], dict]:
+    """`helm template` a chart directory with these value files (lowest precedence first). Returns the
+    rendered documents and the chart's MERGED values (a dump template is injected into a copy, so the
+    values are Helm's own coalesce, not a re-implementation)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        chart = pathlib.Path(tmp) / "chart"
+        shutil.copytree(chart_dir, chart)
+        (chart / "templates" / VALUES_DUMP).write_text(
+            f"apiVersion: v1\nkind: {VALUES_DUMP_KIND}\nvalues:\n{{{{ toYaml .Values | indent 2 }}}}\n")
+        cmd = ["helm", "template", release, str(chart), "--namespace", namespace]
+        for v in CHART_API_VERSIONS:
+            cmd += ["--api-versions", v]
+        for i, text in enumerate(value_texts):
+            p = pathlib.Path(tmp) / f"values-{i}.yaml"
+            p.write_text(text)
+            cmd += ["-f", str(p)]
+        out = run(*cmd)
+    docs = [d for d in yaml.safe_load_all(out) if isinstance(d, dict)]
+    merged = next((d.get("values") or {} for d in docs if d.get("kind") == VALUES_DUMP_KIND), {})
+    return [d for d in docs if d.get("kind") != VALUES_DUMP_KIND], merged
+
+
+def pull_chart(app: str, version: str, dest: pathlib.Path) -> pathlib.Path:
+    run("helm", "pull", f"{OCI}/{app}", "--version", version, "--untar", "--untardir", str(dest))
+    return dest / app
+
+
+def image_repository(image: str) -> str:
+    """Repository of an image reference, without tag or digest (a registry port is kept)."""
+    image = image.split("@", 1)[0]
+    head, _, last = image.rpartition("/")
+    return f"{head}/{last.split(':', 1)[0]}" if head else last.split(":", 1)[0]
+
+
+def _pod_spec(doc: dict) -> dict:
+    spec = doc.get("spec") or {}
+    if doc["kind"] == "CronJob":
+        spec = ((spec.get("jobTemplate") or {}).get("spec") or {})
+    return spec.get("template") or {}
+
+
+def _is_true(v: object) -> bool:
+    return v is True or str(v).lower() == "true"
+
+
+def interface_ids(app: str) -> dict[str, str]:
+    """Interface ids of a bounded context = the old per-interface service ids (events = the context id)."""
+    return {"events": app, "rest": f"{app}-api", "mcp": f"{app}-mcp", "a2a": f"{app}-a2a"}
+
+
+def containers_from_manifests(app: str, docs: list[dict], values: dict, publishes_events: bool,
+                              technology: dict[str, str]) -> list[dict]:
+    """C4 containers of one rendered release: every Deployment / StatefulSet / CronJob / Job, plus the
+    databases the chart values configure. Services and HTTPRoutes map workloads to interfaces."""
+    ids = interface_ids(app)
+    services = [d for d in docs if d.get("kind") == "Service"]
+    routes = [d for d in docs if d.get("kind") == "HTTPRoute"]
+
+    def route_interface(route: dict) -> str | None:
+        parents = (route.get("spec") or {}).get("parentRefs") or []
+        paths = [((m.get("path") or {}).get("value") or "") for r in (route.get("spec") or {}).get("rules") or []
+                 for m in r.get("matches") or []]
+        if any("/mcp/" in p for p in paths):
+            return "mcp"
+        if any("/a2a/" in p for p in paths):
+            return "a2a"
+        if any(p.get("name") == KONG_GATEWAY or p.get("namespace") == "kong" for p in parents):
+            return "rest"
+        return None
+
+    def service_interface(svc: dict) -> str | None:
+        name = svc["metadata"]["name"]
+        component = (svc["metadata"].get("labels") or {}).get("app.kubernetes.io/component", "")
+        if name == ids["mcp"]:
+            return "mcp"
+        if name == ids["a2a"]:
+            return "a2a"
+        if name.endswith("-frontend") or component in ("frontend", "web"):
+            return None
+        for r in routes:
+            backends = {b.get("name") for rule in (r.get("spec") or {}).get("rules") or []
+                        for b in rule.get("backendRefs") or []}
+            if name in backends and route_interface(r):
+                return route_interface(r)
+        return "rest" if name == app else None
+
+    out = []
+    for d in docs:
+        runtime = WORKLOAD_RUNTIME.get(d.get("kind"))
+        if runtime is None:
+            continue
+        name = d["metadata"]["name"]
+        template = _pod_spec(d)
+        pod_labels = (template.get("metadata") or {}).get("labels") or {}
+        component = pod_labels.get("app.kubernetes.io/component") \
+            or (d["metadata"].get("labels") or {}).get("app.kubernetes.io/component", "")
+        pod = template.get("spec") or {}
+        kcontainers = pod.get("containers") or []
+        serves = set()
+        for svc in services:
+            sel = (svc.get("spec") or {}).get("selector") or {}
+            if sel and all(pod_labels.get(k) == v for k, v in sel.items()):
+                iface = service_interface(svc)
+                if iface is not None:
+                    serves.add(ids[iface])
+        if publishes_events and (component in ("api", "relay") or (not component and name == app)):
+            serves.add(ids["events"])  # the outbox relay runs in cmd/api (inline) and in cmd/relay
+        image = image_repository(kcontainers[0]["image"]) if kcontainers else ""
+        if runtime == "statefulset" and re.search(r"postgres|redis|valkey", image):
+            kind = "cache" if re.search(r"redis|valkey", image) else "database"
+        elif component in ("frontend", "web") or image.endswith("-frontend"):
+            kind = "frontend"
+        elif ids["rest"] in serves:
+            kind = "application"
+        elif serves & {ids["mcp"], ids["a2a"]}:
+            kind = "agent"
+        else:
+            kind = "worker"
+        ports = sorted({int(p["containerPort"]) for c in kcontainers for p in c.get("ports") or []
+                        if "containerPort" in p})
+        out.append({"id": name, "name": name.replace("-", " ").title(), "kind": kind, "runtime": runtime,
+                    "image": image, "technology": technology.get(kind, "container"), "ports": ports,
+                    "serves": sorted(serves)})
+
+    db = values.get("database") or {}
+    if isinstance(db, dict) and db.get("enabled", True) is not False and (db.get("url") or db.get("existingSecret")):
+        out.append({"id": f"{app}-db", "name": f"{app.replace('-', ' ').title()} Database", "kind": "database",
+                    "runtime": "managed", "technology": technology["database"], "ports": [], "serves": []})
+    an = values.get("analytics") or {}
+    adb = (an.get("database") or {}) if isinstance(an, dict) else {}
+    if isinstance(an, dict) and _is_true(an.get("enabled")) and isinstance(adb, dict) \
+            and any(adb.get(k) for k in ("existingSecret", "url", "projectorUrl", "reportsUrl")):
+        out.append({"id": f"{app}-analytics-db", "name": f"{app.replace('-', ' ').title()} Analytics Database",
+                    "kind": "database", "runtime": "managed", "technology": technology["database"],
+                    "ports": [], "serves": []})
+    return sorted(out, key=lambda c: (c["id"], c["runtime"]))
+
+
+def release_containers(rel: "Release", infra: InfraValues, namespace: str,
+                       publishes_events: bool) -> tuple[list[dict], list[dict]]:
+    """Render the released OCI chart with warehouse-infra's values. Returns (containers, value provenance)."""
+    files = infra.value_files()
+    vobj = infra.values_object()
+    with tempfile.TemporaryDirectory() as tmp:
+        chart_dir = pull_chart(rel.app, rel.version, pathlib.Path(tmp))
+        docs, merged = render_chart(chart_dir, rel.app, namespace,
+                                    [t for _, t, _ in files] + [yaml.safe_dump(vobj, sort_keys=True)])
+    containers = containers_from_manifests(rel.app, docs, merged, publishes_events, rel.technology())
+    provenance = [{"path": p, "blob": b} for p, _, b in files]
+    return containers, provenance
 
 
 # --------------------------------------------------------------------------- AsyncAPI 2.6 / 3.x index
@@ -421,7 +663,7 @@ def own_channels(topics: list[str], own: dict) -> list[str]:
 
 
 def build_application(app: str, version: str, ctx: dict, sub: dict, tags: list[str], chart: dict,
-                      own: dict) -> dict:
+                      own: dict, containers: list[dict]) -> dict:
     return {
         "apiVersion": "warehouse/application/v1",
         "application": {
@@ -444,6 +686,7 @@ def build_application(app: str, version: str, ctx: dict, sub: dict, tags: list[s
             "publishes": own_channels(ctx.get("topics", []), own),
         },
         "tags": tags,
+        "containers": containers,  # v0.5 (D-11): the released chart rendered with the deploy values
         "assets": "system-assets.yaml",
         "interactions": "interactions.yaml",
     }
@@ -766,6 +1009,27 @@ def check_overlay(args: argparse.Namespace) -> int:
     return 0
 
 
+def infra_values(args: argparse.Namespace, app: str) -> InfraValues:
+    return InfraValues(pathlib.Path(args.infra).expanduser() if args.infra else INFRA, app, args.infra_ref)
+
+
+def print_containers(args: argparse.Namespace) -> int:
+    """--print-containers: render the released chart with the deploy values and print the `containers:`
+    block of application.yaml. No cluster access, nothing written."""
+    app = args.app
+    repo = pathlib.Path(args.repo or FLEET / app).expanduser()
+    rel = Release(repo, app, args.version)
+    rel.check_chart()
+    ctx, _sub, _tags, _owners = ecosystem_context(app)
+    own = async_channels(rel.yaml("apis/asyncapi.yaml")) if rel.has("apis/asyncapi.yaml") else {}
+    containers, deploy_values = release_containers(rel, infra_values(args, app), args.namespace,
+                                                   bool(own_channels(ctx.get("topics", []), own)))
+    print(f"# {app} {rel.version} ({rel.tag}, {rel.commit[:7]}): {OCI}/{app}:{rel.version} rendered with "
+          f"warehouse-infra {args.infra_ref} " + ", ".join(f"{v['path']}@{v['blob'][:7]}" for v in deploy_values))
+    print(dump_yaml({"containers": containers}), end="")
+    return 0
+
+
 def build(args: argparse.Namespace) -> pathlib.Path:
     app = args.app
     repo = pathlib.Path(args.repo or FLEET / app).expanduser()
@@ -832,13 +1096,17 @@ def build(args: argparse.Namespace) -> pathlib.Path:
         args, repo, rel, ctx, ns, None if "mcp" not in surfaces else {t["name"] for t in primitives.get("tools", [])},
         None if "a2a" not in surfaces else {s["id"] for s in agent_card.get("skills", [])})
 
-    application = build_application(app, version, ctx, sub, tags, chart, own)
+    publishes = own_channels(ctx.get("topics", []), own)
+    containers, deploy_values = release_containers(rel, infra_values(args, app), ns, bool(publishes))
+    print(f"      containers: {len(containers)} from {OCI}/{app}:{version} rendered with "
+          f"{', '.join(v['path'] for v in deploy_values)} ({args.infra_ref})")
+    application = build_application(app, version, ctx, sub, tags, chart, own, containers)
     assets = {
         "apiVersion": "warehouse/system-assets/v1",
         "application": "application.yaml",
         "release": {"version": version, "tag": rel.tag, "commit": rel.commit,
                     "chart": f"{OCI}/{app}:{chart['version']}", "images": sorted(set(images)),
-                    "drift": drift},
+                    "deployValues": deploy_values, "drift": drift},
         "assets": [
             *({"id": f"{app}/openapi" if name == "openapi.yaml" else f"{app}/{name.removesuffix('.yaml')}",
                "kind": "openapi", "path": f"openapi/{name}",
@@ -857,7 +1125,7 @@ def build(args: argparse.Namespace) -> pathlib.Path:
                 "exposure": "agent-router"}] if "a2a" in surfaces else []),
         ],
     }
-    header = f"# {app} {version} ({rel.tag}, {rel.commit[:7]}) - System Assets & Interaction Standard v0.4\n"
+    header = f"# {app} {version} ({rel.tag}, {rel.commit[:7]}) - System Assets & Interaction Standard {STANDARD_VERSION}\n"
     files = {
         "application.yaml": dump_yaml(application, header),
         "system-assets.yaml": dump_yaml(assets, header),
@@ -887,10 +1155,18 @@ def main() -> int:
     ap.add_argument("--check-overlay", action="store_true",
                     help="validate the overlay against the release tag only (no cluster, writes nothing; "
                          "mcp/a2a references are not checked)")
+    ap.add_argument("--infra", help="clone of warehouse-infra (default $WAREHOUSE_SYSTEMS_HOME/warehouse-infra): "
+                                    "helm-values/ and terraform/ are read from --infra-ref with git show")
+    ap.add_argument("--infra-ref", default="origin/develop", help="warehouse-infra ref ArgoCD deploys from")
+    ap.add_argument("--print-containers", action="store_true",
+                    help="render the released chart with the deploy values and print the containers block "
+                         "(no cluster, writes nothing)")
     args = ap.parse_args()
     try:
         if args.check_overlay:
             return check_overlay(args)
+        if args.print_containers:
+            return print_containers(args)
         dest = build(args)
     except BuildError as e:
         print(f"BUILD FAILED: {e}", file=sys.stderr)

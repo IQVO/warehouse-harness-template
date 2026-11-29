@@ -1,4 +1,4 @@
-# System Assets & Interaction Standard — v0.4 (DRAFT)
+# System Assets & Interaction Standard — v0.5 (DRAFT)
 
 Status: proposed, 2026-11-27. Not yet adopted by any repo.
 Scope: every repo in warehouse-systems (wms, wes, retail-network, storefront,
@@ -6,6 +6,15 @@ operator-experience).
 
 Changes in v0.2: Part 0 (root `application.yaml`); MCP Server Card governed by
 the bex.co article; MCP version == Helm chart version (A.3.1 MC-5).
+Changes in v0.5: the release folder's `application.yaml` gains a generated
+`containers:` list (C4 containers: every Deployment / StatefulSet / CronJob /
+Job of the released chart rendered with the warehouse-infra deploy values,
+plus the databases the chart values configure), mapped to the context's
+interfaces (`<ctx>` events, `<ctx>-api`, `<ctx>-mcp`, `<ctx>-a2a`); the
+value files used are pinned by blob in `system-assets.yaml`
+`release.deployValues` (Part D, D-11 and D-12). Part E applies: committed v0.4
+folders are not edited by hand (E-2); a release's next folder, or a rebuild of
+the SAME version from the same tag, carries `containers:`.
 Changes in v0.4: Part E (every contract change yields a new `system/<version>/`
 folder); builder + standard move into warehouse-harness-template
 `tools/system-assets/`; the business overlay lives in each repo as
@@ -78,6 +87,23 @@ boundedContext:                             # REQUIRED when kind = bounded-conte
     - warehouse.fulfillment.analytics
 
 tags: [task, package, station, rebin, promise-feedback]
+
+containers:                                 # v0.5, GENERATED in system/<version>/ only (Part D, D-11)
+  - id: fulfillment-execution               # workload name (Deployment/StatefulSet/CronJob/Job metadata.name)
+    name: Fulfillment Execution
+    kind: application                       # application | worker | frontend | agent | database | cache
+    runtime: deployment                     # deployment | statefulset | cronjob | job | managed
+    image: ghcr.io/iqvo/warehouse-infra/fulfillment-execution   # repository, never the tag
+    technology: Go
+    ports: [8080]                           # containerPorts of the pod, sorted
+    serves: [fulfillment-execution, fulfillment-execution-api]  # interface ids
+  - id: fulfillment-execution-db
+    name: Fulfillment Execution Database
+    kind: database
+    runtime: managed                        # platform Postgres: no image of its own
+    technology: PostgreSQL
+    ports: []
+    serves: []
 
 assets: apis/system-assets.yaml             # Part A
 interactions: apis/interactions.yaml        # Part B
@@ -562,8 +588,8 @@ Every release of an application is described by ONE folder of plain files
 Layout of `system/<version>/`:
 
 ```
-application.yaml        Part 0, generated from ecosystem + released chart
-system-assets.yaml      Part A, with a `release` block (tag, commit, chart, images, drift)
+application.yaml        Part 0, generated from ecosystem + released chart; `containers:` (D-11)
+system-assets.yaml      Part A, with a `release` block (tag, commit, chart, images, deployValues, drift)
 interactions.yaml       Part B, business overlay validated against this release
 openapi/openapi*.yaml   from the git tag (openapi.yaml, openapi-reports.yaml, ...)
 asyncapi/asyncapi.yaml  from the git tag
@@ -588,7 +614,8 @@ Build rules:
 - D-3 Runtime facts that break the standard are recorded verbatim in
   `system-assets.yaml` `release.drift` (never rewritten into the artifacts);
   `--strict` turns drift into a build failure.
-- D-4 Deterministic: same release + same overlay = byte-identical files. A
+- D-4 Deterministic: same release + same overlay + same deploy value files
+  (D-12) = byte-identical files. A
   rebuild replaces the whole folder (staged then swapped), so no stale file
   from an earlier build survives.
 
@@ -619,6 +646,37 @@ Build rules:
   interactions with `operation.id: null`; an `id` is mandatory as soon as the channel declares one.
   A surface that is deployed while the chart at the tag has no `<surface>.service` is built from the
   live Service port and recorded in `release.drift`.
+
+- D-11 `application.yaml` `containers:` is GENERATED, never hand-written: the released OCI chart
+  (`helm pull oci://ghcr.io/iqvo/<app> --version <version>`) is rendered with `helm template`
+  (release name = `<app>`, namespace = the apps namespace) and the value files warehouse-infra feeds the
+  app's ArgoCD Application, in ArgoCD's order, lowest precedence first: `helm-values/_platform.yaml`,
+  `helm-values/<app>.yaml` (mandatory), `helm-values/kind-resources/<app>.yaml`, then the Terraform
+  valuesObject's image repositories (`<registry>/<app>`, and `<registry>/<app>-frontend` on the key
+  `terraform/apps.yaml` selects: `frontend` for a `frontend_remote`, `web` for a `web_path`, `image` for a
+  `site`). Nothing is applied and no cluster is read for this list. Mapping:
+  - every Deployment / StatefulSet / CronJob / Job is ONE container, `id` = its `metadata.name`,
+    `runtime` = its kind in lower case; colocated pod containers (agents.colocate: mcp + a2a in
+    `<app>-agents`) stay one container; `image` = repository of the pod's first container, no tag/digest;
+    `ports` = every `containerPort` of the pod, sorted;
+  - `serves` = interface ids: a Service whose selector matches the pod's labels serves `<ctx>-mcp` /
+    `<ctx>-a2a` when it is named so, or when an HTTPRoute to it matches `/mcp/` / `/a2a/`; `<ctx>-api`
+    when it is the Service `<ctx>` or an HTTPRoute to it attaches to the Kong Gateway (the analytics
+    reports Service is REST too); frontend Services serve no interface. The events interface (id = the
+    context id `<ctx>`) is served by the `api` and `relay` components (the outbox relays) when the context
+    publishes at least one channel;
+  - `kind`: `database` / `cache` for a Postgres / Redis StatefulSet, `frontend` for the frontend/web
+    component, `application` when it serves `<ctx>-api`, `agent` when it serves only MCP/A2A, else
+    `worker` (projector, relay, CronJobs, Jobs);
+  - databases come from the MERGED chart values: `database.url` or `database.existingSecret` set gives
+    `<ctx>-db`, `analytics.enabled` with an analytics DSN or Secret gives `<ctx>-analytics-db`; both are
+    `kind: database`, `runtime: managed`, `technology: PostgreSQL`, no `image`. Kafka stays channels;
+  - `technology`: `Go` when the tag has `go.mod`; a frontend is `React` when `web/package.json` depends on
+    react. The list is sorted by `id`; every list inside a container is sorted.
+  `build_system_bundle.py --print-containers` prints the block with no cluster access and writes nothing.
+- D-12 The deploy value files used by D-11 are recorded in `system-assets.yaml` `release.deployValues`
+  as `{path, blob}` (the git blob SHA at warehouse-infra `origin/develop`), so a rebuild that changes
+  `containers:` names the value file that changed.
 
 ## Part E — Change rule: a contract change always yields a new asset
 

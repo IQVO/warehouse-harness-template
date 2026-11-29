@@ -1,0 +1,29 @@
+# Defaults: only the api; the deploy values (test fixtures) switch the rest on, like warehouse-infra does.
+image:
+  repository: warehouse/demo
+  tag: ""
+database:
+  url: ""
+  existingSecret: ""
+analytics:
+  enabled: false
+  database:
+    existingSecret: ""
+frontend:
+  enabled: false
+  image:
+    repository: warehouse/demo-frontend
+    tag: ""
+mcp:
+  enabled: false
+  route:
+    parentRefs: []
+a2a:
+  enabled: false
+relay:
+  enabled: false
+sweeps:
+  enabled: false
+gatewayApi:
+  enabled: false
+  parentRefs: []

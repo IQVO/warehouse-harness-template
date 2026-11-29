@@ -7,6 +7,8 @@ Pins:
     published or consumed event type each fail the build (a green-only validator proves nothing);
   * AsyncAPI 2.6 (either verb) and 3.x are indexed; retail-network CloudEvents types are seen;
   * write_folder replaces the version folder whole (a stale file never survives a rebuild);
+  * containers (v0.5 D-11): the fixture chart rendered with platform + app values + the Terraform valuesObject
+    gives every workload and configured database, mapped to its interfaces (needs the helm binary);
   * the CLAUDE.md rule block in CLAUDE.md.template is the one migrate_v4 upserts;
   * the skill loads (name == dir, description with a trigger, within the OpenCode cap) and is template-managed.
 """
@@ -334,6 +336,129 @@ class Folder(unittest.TestCase):
         self.assertEqual(B.server_card_name("x", "wes", {}), "com.warehouse.wes/x")
         self.assertEqual(B.server_card_name("x", "retail-network", {"ceSegment": "commerce"}), "com.retailnetwork.commerce/x")
         self.assertEqual(B.server_card_name("x", "storefront", {}), "com.retailnetwork.storefront/x")
+
+
+DEMO_CHART = TPL / "tools" / "testdata" / "system-assets" / "demo"
+PLATFORM = """gatewayApi:
+  parentRefs: [{name: warehouse-gateway, namespace: kong, sectionName: http}]
+mcp:
+  route:
+    parentRefs: [{name: agent-router, namespace: envoy-gateway-system, sectionName: http}]
+"""
+APP_VALUES = """image: {repository: warehouse/demo}
+database: {existingSecret: demo-db}
+analytics: {enabled: true, database: {existingSecret: demo-analytics-db}}
+frontend: {enabled: true}
+gatewayApi: {enabled: true}
+mcp: {enabled: true}
+a2a: {enabled: true}
+relay: {enabled: true}
+sweeps: {enabled: true}
+"""
+TECH = {"application": "Go", "worker": "Go", "agent": "Go", "frontend": "React", "database": "PostgreSQL", "cache": "Redis"}
+REG = "ghcr.io/iqvo/warehouse-infra"
+
+
+def render_demo(*value_texts: str) -> tuple[list[dict], dict]:
+    import yaml
+    vobj = B.terraform_values_object("demo", {"kind": "service", "frontend_remote": "demo_mfe"}, REG)
+    return B.render_chart(DEMO_CHART, "demo", "warehouse-systems", [*value_texts, yaml.safe_dump(vobj)])
+
+
+class Containers(unittest.TestCase):
+    """v0.5 D-11: application.yaml `containers:` from the released chart rendered with the deploy values."""
+
+    def test_every_workload_and_configured_database_is_a_container_mapped_to_its_interfaces(self):
+        docs, values = render_demo(PLATFORM, APP_VALUES)
+        got = B.containers_from_manifests("demo", docs, values, True, TECH)
+        img = f"{REG}/demo"
+        self.assertEqual(got, [
+            {"id": "demo", "name": "Demo", "kind": "application", "runtime": "deployment", "image": img,
+             "technology": "Go", "ports": [8080], "serves": ["demo", "demo-api"]},
+            {"id": "demo-agents", "name": "Demo Agents", "kind": "agent", "runtime": "deployment", "image": img,
+             "technology": "Go", "ports": [8090, 8093], "serves": ["demo-a2a", "demo-mcp"]},
+            {"id": "demo-analytics-db", "name": "Demo Analytics Database", "kind": "database", "runtime": "managed",
+             "technology": "PostgreSQL", "ports": [], "serves": []},
+            {"id": "demo-db", "name": "Demo Database", "kind": "database", "runtime": "managed",
+             "technology": "PostgreSQL", "ports": [], "serves": []},
+            {"id": "demo-frontend", "name": "Demo Frontend", "kind": "frontend", "runtime": "deployment",
+             "image": f"{REG}/demo-frontend", "technology": "React", "ports": [8080], "serves": []},
+            {"id": "demo-projector", "name": "Demo Projector", "kind": "worker", "runtime": "deployment", "image": img,
+             "technology": "Go", "ports": [8091], "serves": []},
+            {"id": "demo-relay", "name": "Demo Relay", "kind": "worker", "runtime": "deployment", "image": img,
+             "technology": "Go", "ports": [], "serves": ["demo"]},
+            {"id": "demo-sweeps", "name": "Demo Sweeps", "kind": "worker", "runtime": "cronjob", "image": img,
+             "technology": "Go", "ports": [], "serves": []},
+        ])
+
+    def test_chart_defaults_alone_give_the_api_only_and_events_need_published_channels(self):
+        docs, values = render_demo()
+        self.assertEqual([(c["id"], c["serves"]) for c in B.containers_from_manifests("demo", docs, values, True, TECH)],
+                         [("demo", ["demo", "demo-api"])])
+        self.assertEqual([(c["id"], c["serves"]) for c in B.containers_from_manifests("demo", docs, values, False, TECH)],
+                         [("demo", ["demo-api"])])
+
+    def test_values_are_helms_own_merge_in_argocd_order(self):
+        _, values = render_demo(PLATFORM, APP_VALUES, "database: {existingSecret: overridden}\n")
+        self.assertEqual(values["database"], {"url": "", "existingSecret": "overridden"})  # chart default kept
+        self.assertEqual(values["image"]["repository"], f"{REG}/demo", "the valuesObject wins over the app file")
+        self.assertEqual(values["mcp"]["route"]["parentRefs"][0]["name"], "agent-router")
+
+    def test_a_service_that_selects_no_pod_serves_nothing_and_routes_decide_renamed_services(self):
+        def dep(name, comp):
+            return {"kind": "Deployment", "metadata": {"name": name}, "spec": {"template": {
+                "metadata": {"labels": {"app.kubernetes.io/component": comp}},
+                "spec": {"containers": [{"image": "reg:5000/x/y:1@sha256:ab", "ports": [{"containerPort": 9}]}]}}}}
+        docs = [dep("demo", "api"), dep("demo-tools", "tools"),
+                {"kind": "Service", "metadata": {"name": "demo"}, "spec": {"selector": {"app.kubernetes.io/component": "nope"}}},
+                {"kind": "Service", "metadata": {"name": "demo-tools"}, "spec": {"selector": {"app.kubernetes.io/component": "tools"}}},
+                {"kind": "HTTPRoute", "metadata": {"name": "r"}, "spec": {
+                    "parentRefs": [{"name": "agent-router"}],
+                    "rules": [{"matches": [{"path": {"value": "/api/mcp/demo"}}], "backendRefs": [{"name": "demo-tools"}]}]}}]
+        got = {c["id"]: c for c in B.containers_from_manifests("demo", docs, {}, False, TECH)}
+        self.assertEqual(got["demo"]["serves"], [])
+        self.assertEqual(got["demo"]["kind"], "worker")
+        self.assertEqual((got["demo-tools"]["kind"], got["demo-tools"]["serves"]), ("agent", ["demo-mcp"]))
+        self.assertEqual(got["demo"]["image"], "reg:5000/x/y")
+
+    def test_image_repository_strips_tag_and_digest_only(self):
+        self.assertEqual(B.image_repository("ghcr.io/iqvo/warehouse-infra/x:273283a-arm64"), "ghcr.io/iqvo/warehouse-infra/x")
+        self.assertEqual(B.image_repository("localhost:5000/x@sha256:00"), "localhost:5000/x")
+        self.assertEqual(B.image_repository("nginx"), "nginx")
+
+    def test_values_object_mirrors_terraform_image_keys(self):
+        tv = B.terraform_values_object
+        self.assertEqual(tv("a", {}, REG), {"image": {"repository": f"{REG}/a", "tag": B.RENDER_TAG}})
+        self.assertEqual(tv("a", {"frontend_remote": "a_mfe"}, REG)["frontend"]["image"]["repository"], f"{REG}/a-frontend")
+        self.assertEqual(tv("a", {"web_path": "/a/"}, REG)["web"]["image"]["repository"], f"{REG}/a-frontend")
+        self.assertEqual(tv("a", {"site": True, "build_image": False}, REG), {"image": {"repository": f"{REG}/a-frontend", "tag": B.RENDER_TAG}})
+        self.assertEqual(tv("a", {"build_image": False}, REG), {})
+
+    def test_infra_value_files_follow_the_argocd_order_and_the_app_file_is_mandatory(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "helm-values" / "kind-resources").mkdir(parents=True)
+            (root / "terraform" / "20-apps").mkdir(parents=True)
+            (root / "helm-values" / "_platform.yaml").write_text("p: 1\n")
+            (root / "helm-values" / "demo.yaml").write_text("a: 1\n")
+            (root / "terraform" / "apps.yaml").write_text("applications:\n  demo:\n    kind: service\n    frontend_remote: d\n")
+            (root / "terraform" / "20-apps" / "variables.tf").write_text(
+                'variable "image_registry" {\n  type    = string\n  default = "ghcr.io/acme/infra"\n}\n')
+            for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]):
+                subprocess.run(["git", "-C", d, *cmd], check=True)
+            iv = B.InfraValues(root, "demo", "HEAD", fetch=False)
+            self.assertEqual([p for p, _, _ in iv.value_files()], ["helm-values/_platform.yaml", "helm-values/demo.yaml"])
+            self.assertEqual(iv.values_object()["frontend"]["image"]["repository"], "ghcr.io/acme/infra/demo-frontend")
+            with self.assertRaises(B.BuildError):
+                B.InfraValues(root, "ghost", "HEAD", fetch=False).value_files()
+
+    def test_application_descriptor_carries_containers_and_the_standard_version_matches(self):
+        app = B.build_application("demo", "1.2.3", {"classification": "Core", "tier": "WES", "purpose": "p", "topics": []},
+                                  {"id": "wes", "name": "WES", "summary": "s"}, [], {}, {}, [{"id": "demo"}])
+        self.assertEqual(list(app)[-3:], ["containers", "assets", "interactions"])
+        self.assertEqual(app["containers"], [{"id": "demo"}])
+        self.assertIn(f"Standard — {B.STANDARD_VERSION} ", (SA / "STANDARD.md").read_text().splitlines()[0])
 
 
 class SkillAndRule(unittest.TestCase):
