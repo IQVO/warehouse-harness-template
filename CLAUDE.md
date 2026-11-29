@@ -23,7 +23,9 @@ TEMPLATE, not a runnable service: no cmd/, no apis/, no domain code except the o
    (detected by `.github/workflows/ci.yml.template` existing, like `repo_lint` R5/R12 and `guide_lint`).
 5. **Template-only files never reach a scaffold.** `scripts/new-service.sh` activates `ci.yml.template`,
    deletes `.github/workflows/selftest.yml`, renders `CLAUDE.md.template` to the service's CLAUDE.md (plus the
-   AGENTS.md -> CLAUDE.md symlink) and consumes the template; `scripts/scaffold-selftest.sh` asserts all of it.
+   AGENTS.md -> CLAUDE.md symlink), removes the template-only tooling (`tools/`, `benchmarks/`,
+   `scripts/harness-audit.py`, `scripts/harness-health.py`, `scripts/scaffold-selftest.sh`) and consumes the
+   template; `scripts/scaffold-selftest.sh` asserts all of it.
 6. **CloudEvents 1.0 stays mandatory and there is no auth layer** in anything this template generates
    (`templates/cloudevents/`, `TestNoAuthMiddlewareReintroduced`). Never add an envelope toggle or auth.
 7. **GitFlow**: feature branch -> PR into develop, squash-merge only when `selftest` is green; never push
