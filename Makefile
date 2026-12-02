@@ -16,6 +16,7 @@ GOLANGCI_VERSION   := v2.14.0
 GREMLINS           ?= gremlins
 GREMLINS_VERSION   := v0.6.0
 GOVULNCHECK        ?= govulncheck
+GOVULNCHECK_VERSION := v1.10.0
 
 COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...
@@ -136,8 +137,8 @@ mutation-full:
 vuln:
 	@if ! command -v $(GOVULNCHECK) >/dev/null 2>&1; then \
 		echo "govulncheck is not installed (or not on PATH)."; \
-		echo "Install it with:"; \
-		echo "  go install golang.org/x/vuln/cmd/govulncheck@latest"; \
+		echo "Install the exact version CI pins:"; \
+		echo "  go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)"; \
 		exit 1; \
 	fi
 	$(GOVULNCHECK) ./...

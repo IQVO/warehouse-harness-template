@@ -80,6 +80,12 @@
 #      Helm chart and its chart tests are yours to write from the closest
 #      sibling (IQVO/pick-face-replenishment, IQVO/task-interleaving).
 #
+# API-lint tooling (repo_lint R13): the template carries apis/tooling/{package.json,package-lock.json},
+# an exact `@stoplight/spectral-cli` devDependency plus the lockfile npm generated from it, so the `api-lint`
+# CI job runs `npm ci --prefix apis/tooling` (a locked install) instead of an unpinned global
+# `npm install -g`. This script only renames the package to <repo>-api-lint-tooling in both files; the
+# Dependabot npm entry for /apis/tooling keeps the pin moving in the template and in every service.
+#
 # GS1 identification package (internal/domain/shared/gs1: GTIN, SSCC, mod-10, scan parser):
 # shared domain code for contexts that identify products or cartons. It is NOT part of a default
 # scaffold (dead code in most services); keep it with
@@ -314,6 +320,23 @@ for f in "${files_to_substitute[@]}"; do
   rm -f "${f}.bak"
   echo "  substituted ${f}"
 done
+
+# API-lint tooling (repo_lint R13): the template's apis/tooling/ manifest + lockfile carry the TEMPLATE's package
+# name; the service's goes in (both files: the lockfile repeats the name in its root entry). Only the name is
+# touched, so a re-run never overwrites a dependency the service has since added, and the lockfile stays the one
+# npm generated in the template (it is never copied from a service).
+api_tooling="apis/tooling"
+if [[ -f "${api_tooling}/package.json" ]]; then
+  for f in package.json package-lock.json; do
+    if [[ -f "${api_tooling}/${f}" ]]; then
+      sed -i.bak "s/warehouse-harness-template-api-lint-tooling/${SERVICE_REPO}-api-lint-tooling/g" "${api_tooling}/${f}"
+      rm -f "${api_tooling}/${f}.bak"
+    fi
+  done
+  echo "  substituted ${api_tooling}/package.json + package-lock.json: package ${SERVICE_REPO}-api-lint-tooling (api-lint runs npm ci --prefix)"
+else
+  echo "::warning:: ${api_tooling}/package.json not found: the api-lint job's \`npm ci --prefix\` has nothing to install (repo_lint R3)"
+fi
 
 echo
 echo "==> remaining placeholders (expected: only .gremlins.yaml's {{MEASURED_*}}, and any .claude/rules/*.md skeleton markers):"

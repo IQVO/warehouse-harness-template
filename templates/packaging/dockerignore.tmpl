@@ -39,6 +39,8 @@ coverage.html
 *.out
 .env
 .env.*
+# npm installs (apis/tooling/ for the api-lint job's `npm ci --prefix`, web/ and docs/ locally): never in the context
+**/node_modules/
 
 # Editors / OS cruft
 .vscode/

@@ -23,7 +23,7 @@ jobs:
           go-version-file: go.mod
       - name: Hook tests (block/feedback rules, all three runtimes share this logic)
         run: python3 scripts/harness/test_hook.py
-      - name: Config sensors (repo_lint) tests, plus repo_lint on the template itself (template mode, incl. R12)
+      - name: Config sensors (repo_lint) tests, plus repo_lint on the template itself (template mode, incl. R12, and R13 reads ci.yml.template)
         run: |
           python3 scripts/harness/test_repo_lint.py
           python3 scripts/harness/repo_lint.py
