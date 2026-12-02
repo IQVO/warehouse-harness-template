@@ -75,10 +75,10 @@ WF_WEB_PREFIXED = """
           run:
             working-directory: "warehouse-planning/web"
         steps:
-          - uses: actions/checkout@v7
+          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
             with:
               path: "warehouse-planning"
-          - uses: actions/checkout@v7
+          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
             with:
               repository: IQVO/warehouse-ui-kit
               path: warehouse-ui-kit
@@ -109,7 +109,7 @@ class RepoLint(unittest.TestCase):
               docs:
                 runs-on: ubuntu-latest
                 steps:
-                  - uses: actions/setup-node@v7
+                  - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
                     with:
                       cache: npm
                       cache-dependency-path: docs/package-lock.json
@@ -128,7 +128,7 @@ class RepoLint(unittest.TestCase):
               web:
                 runs-on: ubuntu-latest
                 steps:
-                  - uses: actions/checkout@v7
+                  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
                     with:
                       repository: IQVO/warehouse-ui-kit
                       path: warehouse-ui-kit
@@ -318,10 +318,10 @@ class RepoLint(unittest.TestCase):
           scenario:
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/checkout@v7
+              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
                 with:
                   path: e2e-tests
-              - uses: actions/checkout@v7
+              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
                 with:
                   repository: IQVO/facility-layout
                   path: facility-layout
@@ -356,7 +356,7 @@ class RepoLint(unittest.TestCase):
               run:
                 working-directory: e2e-tests
             steps:
-              - uses: actions/checkout@v7
+              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
                 with:
                   path: e2e-tests
               - run: python3 scripts/harness/red_issue.py x --close
@@ -373,7 +373,7 @@ class RepoLint(unittest.TestCase):
           t:
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/checkout@v7
+              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               - run: bash scripts/does-not-exist.sh
         """
         root = make({".github/workflows/ci.yml": wf})
@@ -390,7 +390,7 @@ class RepoLint(unittest.TestCase):
           t:
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/checkout@v7
+              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               - run: python3 scripts/ok.py
               - run: bash scripts/${{ matrix.x }}.sh
               - run: bash scripts/gone.sh # repo-lint: ignore generated at runtime
@@ -419,7 +419,7 @@ class RepoLint(unittest.TestCase):
             needs: build
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/deploy-pages@v5
+              - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
     """
     DOCS_OK = """
         name: Docs
@@ -440,7 +440,7 @@ class RepoLint(unittest.TestCase):
             needs: build
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/deploy-pages@v5
+              - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
     """
 
     def test_r8_incident_docs_workflow_runs_only_on_push_to_main(self):
@@ -484,7 +484,7 @@ class RepoLint(unittest.TestCase):
           test:
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/checkout@v7
+              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               - run: go test ./...
     """
 
@@ -503,7 +503,7 @@ class RepoLint(unittest.TestCase):
             "          chart-tests:\n"
             "            runs-on: ubuntu-latest\n"
             "            steps:\n"
-            "              - uses: actions/checkout@v7\n"
+            "              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
             "              - run: bash charts/svc/tests/render_test.sh\n"
             "              - run: python3 charts/svc/tests/test_service_selectors.py\n")
         files = {".github/workflows/ci.yml": wf,
@@ -517,7 +517,7 @@ class RepoLint(unittest.TestCase):
             "          chart-tests:\n"
             "            runs-on: ubuntu-latest\n"
             "            steps:\n"
-            "              - uses: actions/checkout@v7\n"
+            "              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
             "              - run: |\n"
             "                  for t in charts/svc/tests/test_*.py; do python3 \"$t\"; done\n"
             "                  bash charts/svc/tests/render_test.sh\n")
@@ -665,7 +665,7 @@ class RepoLint(unittest.TestCase):
           test:
             runs-on: ubuntu-latest
             steps:
-              - uses: actions/checkout@v7
+              - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               - name: Unit tests with coverage
                 run: |
                   go test ./... -race \\\\
@@ -690,7 +690,7 @@ class RepoLint(unittest.TestCase):
               test:
                 runs-on: ubuntu-latest
                 steps:
-                  - uses: actions/checkout@v7
+                  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
                   # the scope lives in the Makefile, never -coverpkg here
                   - run: make coverage
                   - run: go test ./internal/domain/... -coverprofile=/tmp/cov.out -covermode=atomic
@@ -828,6 +828,201 @@ class RepoLint(unittest.TestCase):
             self.skipTest("not running inside warehouse-harness-template")
         code, out = lint(root)
         self.assertNotIn("[R12]", out)
+
+    # ---- R13: every CI dependency is pinned (actions by SHA, tools by version or hash) ----------------
+    CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7"
+
+    def r13(self, files, **kw):
+        code, out = lint(make(files, **kw))
+        return code, [l for l in out.splitlines() if l.startswith("error [R13]")], out
+
+    def wf(self, *steps):
+        """A one-job workflow (6-space step layout): the SHA-pinned checkout at line 7, then the given step lines."""
+        return ("name: CI\non: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n"
+                f"      - uses: {self.CHECKOUT}\n" + "".join(s + "\n" for s in steps))
+
+    def test_r13_incident_tag_pinned_actions_spectral_and_govulncheck_latest(self):
+        # customer-payments' develop on 2026-12-02: the shapes the template rendered into 39 services
+        wf = self.wf("      - uses: actions/setup-go@v7.1.0",
+                     "      - uses: golangci/golangci-lint-action@v9",
+                     "      - run: npm install -g @stoplight/spectral-cli",
+                     "      - run: go install golang.org/x/vuln/cmd/govulncheck@latest")
+        code, found, out = self.r13({".github/workflows/ci.yml": wf})
+        self.assertEqual(code, 1, out)
+        self.assertEqual(found, [
+            "error [R13] .github/workflows/ci.yml:8: `actions/setup-go` is pinned to `v7.1.0` (a tag or a branch), "
+            "not to a 40-hex commit",
+            "error [R13] .github/workflows/ci.yml:9: `golangci/golangci-lint-action` is pinned to `v9` (a tag or a "
+            "branch), not to a 40-hex commit",
+            "error [R13] .github/workflows/ci.yml:10: `npm install -g @stoplight/spectral-cli` installs "
+            "`@stoplight/spectral-cli` without a version",
+            "error [R13] .github/workflows/ci.yml:11: `go install golang.org/x/vuln/cmd/govulncheck@latest` installs "
+            "`golang.org/x/vuln/cmd/govulncheck` at `latest`, not a release",
+        ], out)
+        self.assertEqual(out.count("WHY:"), 4, out)
+        self.assertIn("FIX:", out)
+        self.assertIn("npm ci --prefix apis/tooling", out)      # the FIX names the locked install
+        # the same job pinned (order-management's develop): nothing to report
+        wf = self.wf("      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7",
+                     "      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9",
+                     "      - run: npm ci --prefix apis/tooling",
+                     "      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0")
+        self.assertEqual(self.r13({".github/workflows/ci.yml": wf})[:2], (0, []))
+
+    def test_r13_uses_ref_shapes(self):
+        # no ref, a branch, a short SHA, a tag (with or without a comment): findings. A 40-hex pin (also on a
+        # sub-action path), a local action, a container image, an expression, a comment, an ignore marker: not.
+        wf = self.wf("      - uses: actions/setup-go",
+                     "      - uses: actions/setup-go@main",
+                     "      - uses: actions/setup-go@d8cbb80",
+                     "      - uses: actions/setup-go@v7.1.0 # the version, for the reader",
+                     "      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4",
+                     "      - uses: ./.github/actions/local",
+                     "      - uses: docker://alpine:3.20",
+                     "      - uses: actions/setup-go@${{ env.PIN }}",
+                     "      # - uses: actions/setup-go@v7   (commented out)",
+                     "      - uses: actions/setup-go@v7 # repo-lint: ignore the platform team moves this pin weekly")
+        code, found, out = self.r13({".github/workflows/ci.yml": wf})
+        self.assertEqual(code, 1, out)
+        self.assertEqual(found, [
+            "error [R13] .github/workflows/ci.yml:8: `actions/setup-go` has no ref",
+            "error [R13] .github/workflows/ci.yml:9: `actions/setup-go` is pinned to `main` (a tag or a branch), "
+            "not to a 40-hex commit",
+            "error [R13] .github/workflows/ci.yml:10: `actions/setup-go` is pinned to `d8cbb80` (a tag or a branch), "
+            "not to a 40-hex commit",
+            "error [R13] .github/workflows/ci.yml:11: `actions/setup-go` is pinned to `v7.1.0` (a tag or a branch), "
+            "not to a 40-hex commit",
+        ], out)
+
+    def test_r13_template_repository_reads_the_yml_template_too(self):
+        # ci.yml.template IS the CI every new service gets: a tag pin there is 39 red repos later
+        tpl = "name: CI\non: push\njobs:\n  t:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n      - run: true\n"
+        files = {".github/workflows/ci.yml.template": tpl, ".github/workflows/selftest.yml": self.wf("      - run: true")}
+        code, found, out = self.r13(files)
+        self.assertEqual(found, ["error [R13] .github/workflows/ci.yml.template:7: `actions/checkout` is pinned to "
+                                 "`v7` (a tag or a branch), not to a 40-hex commit"], out)
+
+    def test_r13_unversioned_tool_installs_in_run_steps(self):
+        wf = self.wf("      - run: npm i -g spectral-cli",
+                     "      - run: npm install --global @stoplight/spectral-cli@latest",
+                     "      - run: sudo npm install -g spectral-cli@7.0.0 typespec@latest",
+                     "      - run: npx -y @stoplight/spectral-cli lint apis/openapi.yaml",
+                     "      - run: npx --package=@stoplight/spectral-cli spectral lint",
+                     "      - run: go run golang.org/x/vuln/cmd/govulncheck@master",
+                     "      - run: pip3 install pyyaml",
+                     "      - run: |",
+                     "          python3 -m pip install \\",
+                     "            --no-cache-dir \\",
+                     "            schemathesis")
+        code, found, out = self.r13({".github/workflows/ci.yml": wf})
+        self.assertEqual(code, 1, out)
+        self.assertEqual(found, [
+            "error [R13] .github/workflows/ci.yml:8: `npm install -g spectral-cli` installs `spectral-cli` without a version",
+            "error [R13] .github/workflows/ci.yml:9: `npm install -g @stoplight/spectral-cli@latest` installs "
+            "`@stoplight/spectral-cli` without a version",
+            "error [R13] .github/workflows/ci.yml:10: `npm install -g typespec@latest` installs `typespec` without a version",
+            "error [R13] .github/workflows/ci.yml:11: `npx @stoplight/spectral-cli` without a version: "
+            "`@stoplight/spectral-cli` is in no package.json or package-lock.json of this repository, so npx fetches "
+            "whatever the registry serves",
+            "error [R13] .github/workflows/ci.yml:12: `npx @stoplight/spectral-cli` without a version: "
+            "`@stoplight/spectral-cli` is in no package.json or package-lock.json of this repository, so npx fetches "
+            "whatever the registry serves",
+            "error [R13] .github/workflows/ci.yml:13: `go run golang.org/x/vuln/cmd/govulncheck@master` installs "
+            "`golang.org/x/vuln/cmd/govulncheck` at `master`, not a release",
+            "error [R13] .github/workflows/ci.yml:14: `pip install` without hashes or a requirements file",
+            "error [R13] .github/workflows/ci.yml:16: `pip install` without hashes or a requirements file",
+        ], out)
+        # the pinned counterparts: an exact version, a locked `npm ci`, a release, a package path of this module
+        # (go.mod pins it), hash-pinned pip, a requirements file
+        wf = self.wf("      - run: npm install -g @stoplight/spectral-cli@6.17.1",
+                     "      - run: npm ci --prefix apis/tooling",
+                     "      - run: npm install",
+                     "      - run: npx @stoplight/spectral-cli@6.17.1 lint apis/openapi.yaml",
+                     "      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0",
+                     "      - run: go install ./cmd/api",
+                     "      - run: go run ./tools/gen/main.go",
+                     "      - run: python3 -m pip install --require-hashes -r .github/requirements/chart-tests.txt",
+                     "      - run: pip install --hash=sha256:0000 pyyaml")
+        self.assertEqual(self.r13({".github/workflows/ci.yml": wf})[:2], (0, []))
+
+    def test_r13_npx_local_binary_from_the_lockfile_is_not_an_install(self):
+        # order-management's drift/web jobs: `npm ci` in web/, then `npx tsc -b` / `npx knip`. typescript is declared
+        # (local binary, fine); knip is in no manifest of the repo, so npx fetches it unversioned: a true finding.
+        # A package that only a lockfile provides (webpack) is local too; a step whose working-directory the repo
+        # does not have (a frontend created after the scaffold), another repo's checkout or an expression cannot be
+        # judged and is skipped.
+        web = {"name": "web", "devDependencies": {"typescript": "~6.0.2"}}
+        web_lock = {"name": "web", "packages": {"": {}, "node_modules/typescript": {
+            "version": "6.0.3", "bin": {"tsc": "bin/tsc", "tsserver": "bin/tsserver"}}}}
+        docs_lock = {"name": "docs", "packages": {"": {}, "node_modules/webpack": {"version": "5.0.0"}}}
+        wf = self.wf("      - run: npm ci",
+                     "        working-directory: web",
+                     "      - run: npx tsc -b",
+                     "        working-directory: web",
+                     "      - run: npx tsserver --diagnostics",
+                     "        working-directory: web",
+                     "      - run: npx knip --no-exit-code",
+                     "        working-directory: web",
+                     "      - run: npx vite build",
+                     "        working-directory: web",
+                     "      - run: npx webpack",
+                     "        working-directory: docs",
+                     "      - run: npx tsc -b",
+                     "        working-directory: ui/web",
+                     "      - run: npx prettier --check .",
+                     "        working-directory: ${{ matrix.dir }}",
+                     "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7",
+                     "        with:",
+                     "          repository: IQVO/warehouse-ui-kit",
+                     "          path: warehouse-ui-kit",
+                     "      - run: npx tsc -b",
+                     "        working-directory: warehouse-ui-kit")
+        files = {".github/workflows/ci.yml": wf, "web/package.json": web, "web/package-lock.json": web_lock,
+                 "docs/package-lock.json": docs_lock}
+        code, found, out = self.r13(files)
+        self.assertEqual(found, [
+            "error [R13] .github/workflows/ci.yml:14: `npx knip` without a version: `knip` is in no package.json or "
+            "package-lock.json of this repository, so npx fetches whatever the registry serves",
+            "error [R13] .github/workflows/ci.yml:16: `npx vite` without a version: `vite` is in no package.json or "
+            "package-lock.json of this repository, so npx fetches whatever the registry serves",
+        ], out)
+        # knip declared in web/package.json: `npm ci` installs it, npx runs the locked binary
+        files["web/package.json"] = {"name": "web", "devDependencies": {"typescript": "~6.0.2", "knip": "6.50.0"}}
+        code, found, out = self.r13(files)
+        self.assertEqual(found, ["error [R13] .github/workflows/ci.yml:16: `npx vite` without a version: `vite` is in "
+                                 "no package.json or package-lock.json of this repository, so npx fetches whatever the "
+                                 "registry serves"], out)
+        # without the lockfile the bin name `tsc` is not known to be local (only the package `typescript` is declared)
+        del files["web/package-lock.json"]
+        code, found, out = self.r13(files)
+        self.assertEqual([l.split(":")[1] for l in found], ["10", "12", "16"], out)
+
+    def test_r13_comments_names_and_ignore_markers_are_not_installs(self):
+        wf = self.wf("      # - run: npm install -g @stoplight/spectral-cli   (the pre-2026-12 shape)",
+                     "      - name: Replaces npm install -g @stoplight/spectral-cli with the locked install",
+                     "        run: npm ci --prefix apis/tooling",
+                     "      - name: Legacy install kept until the next roll-out",
+                     "        run: | # repo-lint: ignore removed with the Spectral roll-out",
+                     "          npm install -g @stoplight/spectral-cli",
+                     "      - run: |",
+                     "          set -euo pipefail",
+                     "          # npm install -g @stoplight/spectral-cli",
+                     "          npm ci --prefix apis/tooling")
+        code, out = lint(make({".github/workflows/ci.yml": wf}))
+        self.assertEqual((code, out.splitlines()[-1]), (0, "repo-lint: 0 error(s)"), out)
+
+    def test_r13_unknown_layout_still_reads_run_steps(self):
+        # a workflow the 6-space job reader does not recognise: the run: steps are still judged from the root
+        wf = ("name: CI\non: push\njobs:\n    t:\n        runs-on: x\n        steps:\n"
+              "            - uses: actions/checkout@v7\n"
+              "            - run: go install golang.org/x/vuln/cmd/govulncheck@latest\n")
+        code, found, out = self.r13({".github/workflows/ci.yml": wf})
+        self.assertEqual(found, [
+            "error [R13] .github/workflows/ci.yml:7: `actions/checkout` is pinned to `v7` (a tag or a branch), not "
+            "to a 40-hex commit",
+            "error [R13] .github/workflows/ci.yml:8: `go install golang.org/x/vuln/cmd/govulncheck@latest` installs "
+            "`golang.org/x/vuln/cmd/govulncheck` at `latest`, not a release",
+        ], out)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
