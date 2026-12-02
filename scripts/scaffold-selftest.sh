@@ -15,6 +15,9 @@
 #      Kafka service), AGENTS.md is a symlink to it, repo_lint R12 is clean on it, guide_lint is clean on the
 #      WHOLE scaffold (every skeleton rule and skill too) and goes red on a missing path, the guide-lint CI job
 #      runs repo_lint (R11's home), and a re-run of new-service.sh never overwrites CLAUDE.md.
+#   8. the api-lint tooling is rendered: apis/tooling/package.json + package-lock.json carry the service's package
+#      name, the lockfile's Spectral pin equals the manifest's exact devDependency, and repo_lint R13 is clean on
+#      the scaffold (every `uses:` SHA-pinned, no unversioned tool install: the template renders pinned CI).
 #
 # Offline: it uses the two-argument form of new-service.sh for the sensor cases
 # (no CloudEvents helper, so no `go get`) and only greps the generated helper in
@@ -62,6 +65,35 @@ for p in tools benchmarks scripts/new-service.sh scripts/scaffold-selftest.sh sc
 done
 python3 scripts/harness/repo_lint.py >"$work/repo-lint.log" 2>&1 || true   # a fresh scaffold is red by design (no web/, MEASURED_* placeholders)
 if grep -q 'selftest.yml' "$work/repo-lint.log"; then cat "$work/repo-lint.log"; fail "repo_lint flags selftest.yml on a fresh scaffold"; fi
+# R13 is the exception: the CI this template renders must be pinned by construction (SHA-pinned actions, a locked
+# Spectral install, a pinned govulncheck), whatever else a fresh scaffold lacks.
+if grep -q '\[R13\]' "$work/repo-lint.log"; then cat "$work/repo-lint.log"; fail "repo_lint R13 flags the fresh scaffold's CI: an unpinned action or tool install in what the template rendered"; fi
+echo "repo_lint R13 clean on the fresh scaffold (rendered CI is pinned)"
+# expect_api_tooling <dir>: the api-lint job's locked install was rendered for THIS service
+expect_api_tooling() {
+  local d="$1" repo
+  repo="$(basename "$1")"
+  [[ -f "$d/apis/tooling/package.json" && -f "$d/apis/tooling/package-lock.json" ]] \
+    || fail "$repo: no apis/tooling manifest + lockfile (the api-lint job runs npm ci --prefix apis/tooling)"
+  if grep -q 'warehouse-harness-template-api-lint-tooling' "$d/apis/tooling/package.json" "$d/apis/tooling/package-lock.json"; then
+    fail "$repo: apis/tooling still carries the template's package name"
+  fi
+  grep -q "\"name\": \"${repo}-api-lint-tooling\"" "$d/apis/tooling/package.json" \
+    || fail "$repo: apis/tooling/package.json is not named <repo>-api-lint-tooling"
+  (cd "$d" && python3 - apis/tooling <<'PY'
+import json, sys
+d = sys.argv[1]
+manifest = json.load(open(f"{d}/package.json"))
+lock = json.load(open(f"{d}/package-lock.json"))
+want = manifest["devDependencies"]["@stoplight/spectral-cli"]
+assert "/" not in want and want[0].isdigit(), f"the Spectral devDependency is not an exact version: {want!r}"
+assert lock["packages"][""]["devDependencies"]["@stoplight/spectral-cli"] == want, "lockfile root devDependency != manifest"
+got = lock["packages"]["node_modules/@stoplight/spectral-cli"]["version"]
+assert got == want, f"lockfile pins spectral-cli {got}, the manifest says {want}"
+print(f"{d}: spectral-cli {want}, lockfile consistent")
+PY
+  ) || fail "$repo: apis/tooling lockfile and manifest disagree"
+}
 # expect_guide <dir> <kafka|nokafka>: CLAUDE.md is rendered from CLAUDE.md.template and AGENTS.md links to it
 expect_guide() {
   local d="$1" kind="$2" repo
@@ -85,16 +117,18 @@ expect_guide() {
   local rl gl
   rl="$(cd "$d" && python3 scripts/harness/repo_lint.py 2>&1 || true)"   # red by design elsewhere; R12 must be clean
   if grep -F '[R12]' <<<"$rl"; then fail "$repo: repo_lint R12 flags the fresh scaffold's harness files"; fi
+  if grep -F '[R13]' <<<"$rl"; then echo "$rl"; fail "$repo: repo_lint R13 flags the fresh scaffold's CI (an unpinned action or tool install)"; fi
   # The WHOLE scaffold's guides (CLAUDE.md, every .claude/rules and .claude/skills skeleton) must be guide_lint
   # clean: a skeleton citing a service path the scaffold has not created yet (`internal/domain/`, a worked example
   # from another repo) is a red guide-lint job on the new repo's first PR. Name planned paths in words.
   if ! gl="$(cd "$d" && python3 scripts/harness/guide_lint.py 2>&1)"; then
     echo "$gl"; fail "$repo: guide_lint is not clean on the fresh scaffold (skeleton skills/rules included)"
   fi
-  echo "$repo: CLAUDE.md rendered ($kind), AGENTS.md -> CLAUDE.md, R12 clean, guide_lint clean on the whole scaffold"
+  echo "$repo: CLAUDE.md rendered ($kind), AGENTS.md -> CLAUDE.md, R12 clean, R13 clean, guide_lint clean on the whole scaffold"
 }
 
 expect_guide "$dest" nokafka
+expect_api_tooling "$dest"
 
 step "guide_lint bites on the scaffold: a skeleton skill citing a missing path is red, green once named in words"
 probe=.claude/skills/how-to-test/SKILL.md
@@ -120,6 +154,7 @@ cp CLAUDE.md "$work/claude-first.md"
 bash "$template_root/scripts/new-service.sh" selftest stock >"$work/new-service-rerun.log" 2>&1 || { cat "$work/new-service-rerun.log"; fail "re-running new-service.sh failed"; }
 cmp -s CLAUDE.md "$work/claude-first.md" || fail "re-running new-service.sh overwrote the service's CLAUDE.md"
 [[ -L AGENTS.md ]] || fail "re-running new-service.sh broke the AGENTS.md symlink"
+expect_api_tooling "$dest"   # the re-run is a no-op on the renamed manifest + lockfile
 
 [[ ! -e internal/domain/shared/gs1 ]] || fail "a default scaffold must not carry internal/domain/shared/gs1"
 [[ ! -e internal/domain ]] || fail "dropping gs1 must leave no empty internal/domain behind"
@@ -285,6 +320,7 @@ if grep -rn '{{' "$wh_dest/internal/adapters/kafka/cloudevents/"; then
   fail "warehouse scaffold: a placeholder is left in the CloudEvents helper"
 fi
 expect_guide "$wh_dest" kafka
+expect_api_tooling "$wh_dest"
 grep -qF '`com.warehouse.wms.inventory-storage.<entity>.<EventName>`' "$wh_dest/CLAUDE.md" \
   || fail "warehouse scaffold: CLAUDE.md does not name the service's CloudEvents type prefix"
 
@@ -309,6 +345,7 @@ if grep -rn '{{' "$rn_ce_dir"; then
   fail "retailnetwork scaffold: a placeholder is left in the CloudEvents helper"
 fi
 expect_guide "$rn_dest" kafka
+expect_api_tooling "$rn_dest"
 grep -qF '`com.retailnetwork.storefront.checkout.<entity>.<EventName>`' "$rn_dest/CLAUDE.md" \
   || fail "retailnetwork scaffold: CLAUDE.md does not name the network CloudEvents type prefix"
 
@@ -324,4 +361,4 @@ grep -q 'commerce|logistics|partner|storefront' "$work/new-service-rn-bad.log" \
 [[ ! -e "$bad_dest/internal/adapters/kafka/cloudevents" ]] || fail "a rejected tier still generated the CloudEvents helper"
 
 echo
-echo "PASS: scaffold self-test (new-service.sh output, both sensors red then green, agent-authority sensors, both CloudEvents namespaces, generated CLAUDE.md + AGENTS.md symlink)"
+echo "PASS: scaffold self-test (new-service.sh output, both sensors red then green, agent-authority sensors, both CloudEvents namespaces, generated CLAUDE.md + AGENTS.md symlink, api-lint tooling rendered, repo_lint R13 clean on every scaffold)"

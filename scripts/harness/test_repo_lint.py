@@ -1024,5 +1024,13 @@ class RepoLint(unittest.TestCase):
             "`golang.org/x/vuln/cmd/govulncheck` at `latest`, not a release",
         ], out)
 
+    def test_r13_this_template_repository_passes_its_own_rule(self):
+        # ci.yml.template IS the CI every new service gets: what the template renders must be pinned by construction
+        root = os.path.abspath(os.path.join(os.path.dirname(LINT), "..", ".."))
+        if not os.path.isfile(os.path.join(root, "CLAUDE.md.template")):
+            self.skipTest("not running inside warehouse-harness-template")
+        code, out = lint(root)
+        self.assertNotIn("[R13]", out)
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
