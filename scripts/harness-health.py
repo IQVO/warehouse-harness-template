@@ -8,7 +8,7 @@ harness-health adds the checks that catch those, per repo, from origin/develop +
   guides   skills_ok / skills_flat   .claude/skills/<n>/SKILL.md with valid frontmatter vs flat files
   context  claude_lines, unscoped_rule_lines   always-loaded context size (lower is better)
   hooks    claude/codex/opencode adapters + scripts/harness/hook.py present
-  ci       guide-lint job, repo_lint config sensors (cfg), ai-review workflow, make check-fast
+  ci       guide-lint job, repo_lint config sensors (cfg), make check-fast
   sync     managed files identical to this template (-N = N files drifted; the weekly sync opens the PR):
            migrate_v3's MANAGED (+ GS1 copies) and migrate_v4's V4_MANAGED (INCIDENTS.md, review agents)
   system   latest GitHub release has its system/<version>/ folder on develop (only repos that already carry
@@ -158,7 +158,7 @@ def health(repo: Path, org: str, audit_mod) -> dict:
         "codex_skills_link": ".agents/skills" in fs,
     }
     ci = audit_mod.repo_ci_jobs(repo)
-    out["ci"] = {"guide-lint": "guide-lint" in ci, "ai-review": ".github/workflows/ai-review.yml" in fs,
+    out["ci"] = {"guide-lint": "guide-lint" in ci,
                  "check-fast": "check-fast:" in show(repo, "Makefile"),
                  # config sensors (repo_lint.py) shipped AND wired into the CI guide-lint job
                  "repo-lint": "scripts/harness/repo_lint.py" in fs
@@ -196,7 +196,7 @@ def print_report(rows: list[dict]) -> None:
     print("=" * 118)
     print("harness-health: does the harness work? (origin/develop + GitHub)")
     print("=" * 118)
-    print(f"{'repo':<25}{'skills ok':<11}{'CLAUDE':<8}{'unscoped':<10}{'hooks C/X/O':<13}{'lint':<6}{'cfg':<5}{'sync':<6}{'review':<8}"
+    print(f"{'repo':<25}{'skills ok':<11}{'CLAUDE':<8}{'unscoped':<10}{'hooks C/X/O':<13}{'lint':<6}{'cfg':<5}{'sync':<6}"
           f"{'fast':<6}{'sched':<8}{'red#':<6}version")
     for r in rows:
         h = r["hooks"]
@@ -205,7 +205,7 @@ def print_report(rows: list[dict]) -> None:
         v = (r["version"] or "unversioned").replace("harness-template:", "").strip()[:14]
         print(f"{r['repo']:<25}{str(r['skills_ok']) + '/' + str(r['skills_total']):<11}{r['claude_lines']:<8}"
               f"{r['unscoped_rule_lines']:<10}{hk:<13}{'Y' if r['ci']['guide-lint'] else '-':<6}{'Y' if r['ci']['repo-lint'] else '-':<5}{('Y' if not r['drift'] else '-' + str(len(r['drift']))):<6}"
-              f"{'Y' if r['ci']['ai-review'] else '-':<8}{'Y' if r['ci']['check-fast'] else '-':<6}"
+              f"{'Y' if r['ci']['check-fast'] else '-':<6}"
               f"{sched:<8}{r['red_issues']:<6}{v}")
     print()
     bad = [r for r in rows if r["skills_flat"] or r["red"] or r["drift"] or r.get("system_missing")]

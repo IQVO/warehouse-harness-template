@@ -34,9 +34,9 @@ The consumer half of contract testing already exists (`docs/contract-testing.md`
 3. **Provider-side contract verification (proposed).** Providers verify the contracts their consumers publish in their own CI,
    and `publish-images` runs a `can-i-deploy` style check before a release. Covers REST, CloudEvents and MCP tool schemas.
    Replaces the weekly cross-repo e2e as the first detector of a tightened contract (open gap 2026-09-28).
-4. **Evaluate the harness (proposed).** Treat `INCIDENTS.md` rows and agent transcripts as the trace set, code failure
+4. **Remove the AI Review workflow (accepted 2026-12-05, owner), then evaluate the harness (proposed).** Treat `INCIDENTS.md` rows and agent transcripts as the trace set, code failure
    modes into a taxonomy, measure each guide's pass rate, and calibrate any LLM reviewer against human labels before
-   it may block. Prerequisite: the owner decides whether the `AI Review` workflow stays (needs the key) or goes.
+   it may block. The owner chose to remove `ai-review.yml` from the template and every repo (a dormant sensor that reports green is worse than none); the `code-review`, `architecture-review` and `domain-review` subagents stay as local, on-demand guides.
 5. **Agent runtime trace and lifecycle SLOs (proposed).** `hook.py` writes a JSONL audit log of tool calls and blocks,
    shipped to Loki; Grafana shows time-to-green on develop, red-sensor time-to-repair and incidents per month by class.
 
@@ -45,4 +45,4 @@ The consumer half of contract testing already exists (`docs/contract-testing.md`
 - Decisions 1 and 2 change behaviour now: every repo's `INCIDENTS.md` changes on the next sync, and infra plans make
   80 registry calls (a transient timeout only warns).
 - Decisions 3 to 5 are not scheduled work until the owner says so; the issues carry the scope.
-- If the `AI Review` sensor is kept, an advisory sensor that never acted is itself an incident class to guard.
+- A sensor that reports success while doing nothing is an incident class: any future inferential CI sensor needs a "did it act" signal before it is added.

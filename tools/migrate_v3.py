@@ -11,7 +11,7 @@ What it does (mechanical, no per-repo judgement):
   3. rules     adds `paths:` frontmatter to path-specific rules (domain-model etc. stay
                always-on). Claude Code then loads them lazily.
   4. managed   copies the template-managed files byte-for-byte (hooks, adapters, lint,
-               red-issue helper, AI-review workflow) -- see MANAGED below.
+               red-issue helper) -- see MANAGED below.
   5. Makefile  appends check-fast / guide-lint / harness-test targets.
   6. ci.yml    adds an ADVISORY `guide-lint` job; adds harness:red issue open/close steps
                to the scheduled `mutation` and `drift` jobs.
@@ -50,7 +50,6 @@ MANAGED = [
     ".claude/settings.json",
     ".codex/hooks.json",
     ".opencode/plugins/harness.ts",
-    ".github/workflows/ai-review.yml",
     "internal/architecture/violation_test.go",
     "internal/architecture/events_fitness_test.go",  # CloudEvents-only + replay CommitInterval  # archViolation: WHAT/WHY/FIX for arch-test failures
     "internal/architecture/catalogue_fitness_test.go",  # fleet CloudEvents ADR type catalogue == asyncapi contract
