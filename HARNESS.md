@@ -448,7 +448,8 @@ marker; in this template repository it checks the template's own files plus `CLA
 coverage scope and threshold live only in the Makefile (`COVERAGE_PKGS`, `COVERAGE_THRESHOLD`).
 
 **Incident protocol.** Every failure that was not caught before CI ends with: the fix, a sensor or guide that would have
-caught it, that sensor rolled out to the whole fleet, and a row in [INCIDENTS.md](INCIDENTS.md). A row with no guard is
+caught it, that sensor rolled out to the whole fleet, the guard written for the whole CLASS of the bug (a fleet fitness
+test) rather than the one instance, and a row in [INCIDENTS.md](INCIDENTS.md). A row with no guard is
 an open gap and says so. A check whose message needed a human to explain it is not done: sensor output is a prompt, so
 it must state WHAT, WHY and FIX.
 
