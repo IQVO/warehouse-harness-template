@@ -42,6 +42,7 @@ python3 scripts/harness/guide_lint.py && python3 scripts/harness/test_guide_lint
 python3 scripts/harness/test_fleet_drift.py
 python3 tools/test_migrate_gs1.py && go test ./internal/domain/shared/gs1/ -race -count=1
 python3 tools/test_harness_sync.py      # scoped-rules block (both profiles, migrate_v4), health drift lists
+python3 tools/test_sync_managed.py      # sync_managed refusals, harness-health --all discovery
 python3 tools/test_system_assets.py     # system/<version>/ builder, its resolver, the skill and the CLAUDE.md block
 python3 -m py_compile scripts/harness/*.py scripts/*.py tools/*.py tools/system-assets/*.py
 go vet ./internal/architecture/ && go test ./internal/architecture/
