@@ -37,6 +37,18 @@ DEFAULT_REPOS = ["inventory-storage", "facility-layout", "order-management", "fu
                  "warehouse-ops-agent", "network-fulfillment", "warehouse-planning"]
 
 
+def discover_repos(root: Path) -> list[str]:
+    """Checkouts under root that are develop-based git repos (warehouse-docs and .github are main-based: skipped)."""
+    out = []
+    for p in sorted(root.iterdir()):
+        if not (p / ".git").exists() or p.name.startswith("."):
+            continue
+        if subprocess.run(["git", "-C", str(p), "rev-parse", "-q", "--verify", "origin/develop"],
+                          capture_output=True, check=False).returncode == 0:
+            out.append(p.name)
+    return out
+
+
 def run(cmd: list[str], cwd: str | None = None) -> str:
     return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=cwd).stdout
 
@@ -228,6 +240,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repos-root", default=str(Path.home() / "warehouse-systems"))
     ap.add_argument("--repos", nargs="*", default=DEFAULT_REPOS)
+    ap.add_argument("--all", action="store_true",
+                    help="every checkout under --repos-root that has an origin/develop (the fleet is ~59 repos; the "
+                         "11-context default silently left 4 in 5 unchecked). Overrides --repos")
     ap.add_argument("--org", default="IQVO")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--fail-on-red", action="store_true")
@@ -238,6 +253,8 @@ def main() -> int:
     a = ap.parse_args()
     audit_mod = load_audit()
     rows = []
+    if a.all:
+        a.repos = discover_repos(Path(a.repos_root))
     for name in a.repos:
         p = Path(a.repos_root) / name
         if not (p / ".git").exists():

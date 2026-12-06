@@ -37,6 +37,8 @@ jobs:
         run: python3 tools/test_migrate_gs1.py
       - name: Weekly-sync tooling (scoped-rules block in both profiles + migrate_v4, harness-health V4_MANAGED drift)
         run: python3 tools/test_harness_sync.py
+      - name: Weekly-sync tool (sync_managed refusals, harness-health --all discovery)
+        run: python3 tools/test_sync_managed.py
       - name: Fleet audit (the gremlins plain-number threshold sensor)
         run: python3 tools/test_harness_audit.py
       - name: GS1 package is green on its own (tests, byte-identity digest)

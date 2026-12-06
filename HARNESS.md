@@ -394,7 +394,7 @@ v3 makes the guides LOAD and puts sensors INSIDE the agent loop, for Claude Code
 | Fast gate | `make check-fast` (fmt-check, vet, arch-test, tests of changed packages) | seconds | Stop hook, before "done" |
 | Guide freshness | `scripts/harness/guide_lint.py` / `make guide-lint` (CI job `guide-lint`) | CPU, ms | PR |
 | Red-sensor loop | `scripts/harness/red_issue.py` steps in scheduled jobs -> `harness:red` issue | none | weekly |
-| Health report | `scripts/harness-health.py` (does it WORK: skills load, hooks wired, scheduled runs green; `sync` drift covers migrate_v3 `MANAGED` and migrate_v4 `V4_MANAGED`, tested by `tools/test_harness_sync.py`) | gh calls | weekly cron |
+| Health report | `scripts/harness-health.py` (does it WORK: skills load, hooks wired, scheduled runs green; `sync` drift covers migrate_v3 `MANAGED` and migrate_v4 `V4_MANAGED`, tested by `tools/test_harness_sync.py`; `--all` checks every develop-based checkout, `tools/sync_managed.py <repo>` opens the one drift-sync PR, tested by `tools/test_sync_managed.py`) | gh calls | weekly cron |
 
 Rules live ONLY in `hook.py`; the three adapters translate events and cannot drift. The hooks block
 pushes to develop/main, `--no-verify`, force-push, `rm -rf` on non-scratch paths, destructive git, and
