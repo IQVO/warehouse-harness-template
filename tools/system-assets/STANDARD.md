@@ -1,8 +1,8 @@
 # System Assets & Interaction Standard — v0.5 (DRAFT)
 
 Status: proposed, 2026-11-27. Not yet adopted by any repo.
-Scope: every repo in warehouse-systems (wms, wes, retail-network, storefront,
-operator-experience).
+Scope: every repo in warehouse-systems (wms, wes, wcs, retail-network,
+storefront, operator-experience).
 
 Changes in v0.2: Part 0 (root `application.yaml`); MCP Server Card governed by
 the bex.co article; MCP version == Helm chart version (A.3.1 MC-5).
@@ -161,7 +161,11 @@ Non-context applications (operator-experience domain: `warehouse-ops-agent`,
 - P-1 `application.id` == repo name; `boundedContext.id` == `application.id`
   for `kind: bounded-context` (one context per repo).
 - P-2 `subdomain.id` MUST be an existing EventCatalog domain id
-  (`wms`, `wes`, `retail-network`, `storefront`, `operator-experience`).
+  (`wms`, `wes`, `wcs`, `retail-network`, `storefront`,
+  `operator-experience`). The `wcs` domain is the one warehouse domain
+  whose id differs from its CloudEvents segment: its contexts publish
+  `com.warehouse.wes.<context>...` (warehouse-docs `docs/wcs`, seam
+  decision 5), so the domain is never read off the type's segment.
 - P-3 `tags` MUST be a subset of the normalized ecosystem badges for that
   application (CI fetches ecosystem origin/develop and checks). A new tag is
   added by adding the tag to the spec (OpenAPI/AsyncAPI `tags`), which the
