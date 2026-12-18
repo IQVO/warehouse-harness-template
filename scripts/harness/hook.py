@@ -15,7 +15,8 @@ FIX. stdlib only. Never raises: an internal error exits 0 (a broken guard must
 not brick the agent), the lefthook/CI gates remain the hard backstop.
 
 Subcommands
-  pre             PreToolUse guard (dangerous shell, protected paths)
+  pre             PreToolUse guard (dangerous shell, protected paths; an agent never approves a PR, sets
+                  `human-approved`, or merges a risk:high PR)
   post            PostToolUse feedback after an edit (gofmt + go vet, scoped)
   stop            Stop gate: `make check-fast` must be green before "done", and diff_guard.py (a changed
                   assertion or a lowered gate needs a `changed because:` line in the same file)
@@ -28,6 +29,7 @@ Environment knobs
                                 fitness tests/CI to make a red check green
   HARNESS_ALLOW_FORCE_PUSH=1    permit force pushes (user explicitly authorised)
   HARNESS_ALLOW_DESTRUCTIVE=1   permit reset --hard / clean -f / rm -rf
+  HARNESS_ALLOW_HIGH_MERGE=1    permit `gh pr merge` of a risk:high PR (the owner sets it after approving)
   HARNESS_SKIP_STOP=1           skip the stop gate
   HARNESS_SKIP_DIFF_GUARD=1     skip only the diff_guard check inside the stop gate (the user sets it)
 """
@@ -214,6 +216,10 @@ def check_shell(root: str, command: str) -> str | None:
             if sub == "checkout" and ("--" in args and any(a in (".", ":/") for a in args)) \
                     and os.environ.get("HARNESS_ALLOW_DESTRUCTIVE") != "1":
                 return _destructive("git checkout -- .")
+        if toks[0] == "gh":
+            msg = check_gh(toks, seg)
+            if msg:
+                return msg
         if toks[0] == "rm":
             flags = "".join(t for t in toks[1:] if t.startswith("-") and not t.startswith("--"))
             recursive = "r" in flags or "R" in flags or "--recursive" in toks
@@ -231,6 +237,57 @@ def check_shell(root: str, command: str) -> str | None:
                             "and recoverable; `rm -rf` is denied by the environment anyway.\n"
                             "FIX: `git rm -r <path>` for tracked files; use a path under $TMPDIR for scratch; "
                             "node_modules/dist/bin are allowed.")
+    return None
+
+
+def check_gh(toks: list[str], seg: str) -> str | None:
+    """ADR 0002 decision 4: an agent never approves, never fakes a human approval, and never merges a risk:high PR.
+
+    Until agents push as their own GitHub identity (a GitHub App) the owner's token is shared, so this is a
+    point-of-action check, weaker than a separate identity: it holds inside a hooked session only."""
+    if "human-approved" in seg and any(t in ("--add-label", "-l", "edit", "label", "api") or t.startswith("--add-label")
+                                       for t in toks):
+        return ("BLOCKED: `human-approved` is the owner's label.\n"
+                "WHY: a high-risk PR (risk:high) needs a human approval; an agent that sets the marker itself "
+                "turns the gate into theatre (ADR 0002).\n"
+                "FIX: leave the PR open and tell the owner it needs their review; they approve it in GitHub.")
+    sub = [t for t in toks[1:] if not t.startswith("-")][:2]
+    if sub == ["pr", "review"] and any(t in ("--approve", "-a") for t in toks):
+        return ("BLOCKED: an agent does not approve pull requests.\n"
+                "WHY: approval is the owner's call on the blast radius; the agent that wrote or ran the change is "
+                "not an independent reviewer (ADR 0002).\n"
+                "FIX: post a plain comment with `gh pr comment` and leave the approval to the owner.")
+    if sub[:1] == ["api"] and re.search(r"event\s*=\s*APPROVE", seg) and "/reviews" in seg:
+        return ("BLOCKED: approving a pull request through the API is the same as `gh pr review --approve`.\n"
+                "WHY: ADR 0002, an agent never approves.\nFIX: comment instead and leave the approval to the owner.")
+    if sub == ["pr", "merge"] and os.environ.get("HARNESS_ALLOW_HIGH_MERGE") != "1":
+        sel, repo, args = [], [], toks[3:]
+        i = 0
+        while i < len(args):
+            t = args[i]
+            if t in ("-R", "--repo") and i + 1 < len(args):
+                repo = ["-R", args[i + 1]]
+                i += 2
+                continue
+            if t.startswith("--repo="):
+                repo = ["-R", t.split("=", 1)[1]]
+            elif not t.startswith("-") and not sel:
+                sel = [t]
+            i += 1
+        code, out = run(["gh", "pr", "view", *sel, *repo, "--json", "labels"], os.getcwd(), 15)
+        if code != 0:
+            return None  # fail open: a broken guard must not brick the agent; CI is the backstop
+        try:
+            names = [l.get("name", "") for l in json.loads(out).get("labels", [])]
+        except Exception:
+            return None
+        if "risk:high" in names:
+            return ("BLOCKED: this pull request is risk:high and needs the owner's approval before it merges.\n"
+                    "WHY: the standing merge grant covers risk:low and risk:medium on green CI; a high-risk change "
+                    "(a gate, a workflow, a migration, a breaking contract, a diff over 1000 lines) gets a human "
+                    "review (ADR 0002 decision 4).\n"
+                    "FIX: stop and ask the owner to review it; they set HARNESS_ALLOW_HIGH_MERGE=1 for the merge "
+                    "once they have approved.")
     return None
 
 

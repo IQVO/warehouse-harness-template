@@ -54,6 +54,9 @@ V4_MANAGED = [
     "scripts/harness/red_issue.py",        # also in v3.MANAGED, but re-listed here so migrate_v4 alone
                                             # (without re-running migrate_v3) still picks up --draft.
     "scripts/harness/test_red_issue.py",
+    "scripts/harness/risk_tier.py",         # ADR 0002: classifier + evidence-packet + approval check (run from the template in CI)
+    ".github/workflows/risk-tier.yml",      # ADR 0002: pull_request_target job; runs the template's classifier, never PR code
+    ".github/pull_request_template.md",     # ADR 0002: the evidence packet an agent-opened PR carries
     "scripts/harness/diff_guard.py",        # Stop-gate sensor: a changed assertion or a lowered gate needs `changed because:`
     ".claude/skills/system-assets-release/SKILL.md",  # generic skill: build system/<version>/ per release
     "INCIDENTS.md",                         # the fleet-shared incident log: ONE file, byte-identical everywhere. It was
@@ -111,6 +114,22 @@ class MigratorV4(v3.Migrator):
             with open(src, encoding="utf8") as fh:
                 text = fh.read()
             self.write(".claude/memory/MEMORY.md", text)
+
+    # 2b ------------------------------------------------------------------------
+    def risk_tiers_seed(self):
+        """Seed .github/risk-tiers.yml once; after that it is the repo's own (the job reads it from the base branch)."""
+        dest = self.p(".github", "risk-tiers.yml")
+        if os.path.isfile(dest):
+            return
+        src = os.path.join(self.template, ".github", "risk-tiers.yml")
+        if not os.path.isfile(src):
+            self.say("WARN template lacks .github/risk-tiers.yml")
+            return
+        self.say(".github/risk-tiers.yml: created (seeded, first instantiation only)")
+        if not self.dry:
+            import shutil
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copyfile(src, dest)
 
     # 5 -------------------------------------------------------------------------
     def system_assets_rule(self):
@@ -195,6 +214,7 @@ class MigratorV4(v3.Migrator):
     def run(self):
         self.managed_v4()
         self.memory()
+        self.risk_tiers_seed()
         self.claude_md(self.scoped_rules())
         self.system_assets_rule()
         self.version_marker()

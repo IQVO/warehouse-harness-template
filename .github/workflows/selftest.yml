@@ -23,6 +23,8 @@ jobs:
           go-version-file: go.mod
       - name: Hook tests (block/feedback rules, all three runtimes share this logic)
         run: python3 scripts/harness/test_hook.py
+      - name: risk_tier tests (tiers, sync downgrade, config subset, evidence packet, approval on the current head; CLI in a real git repo)
+        run: python3 scripts/harness/test_risk_tier.py
       - name: diff_guard tests (changed assertion or lowered gate without `changed because:` is red; pure additions stay green; the Stop hook runs it)
         run: python3 scripts/harness/test_diff_guard.py
       - name: Config sensors (repo_lint) tests, plus repo_lint on the template itself (template mode, incl. R12, and R13 reads ci.yml.template)
