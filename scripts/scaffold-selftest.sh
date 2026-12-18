@@ -58,7 +58,7 @@ grep -E 'generated|kept|substituted' "$work/new-service.log"
 
 [[ ! -e .github/workflows/selftest.yml ]] || fail "a scaffold must not keep the template-only selftest.yml"
 [[ -f .github/workflows/fuzz-nightly.yml && ! -e .github/workflows/fuzz-nightly.yml.template ]] || fail "a scaffold must activate fuzz-nightly.yml"
-[[ -x scripts/fuzz-smoke.sh ]] || fail "a scaffold must keep the executable scripts/fuzz-smoke.sh"
+[[ -x scripts/fuzz-smoke.sh && -x scripts/prop.sh ]] || fail "a scaffold must keep the executable scripts/fuzz-smoke.sh and scripts/prop.sh"
 grep -q '^prop:' Makefile && grep -q '^fuzz-smoke:' Makefile || fail "a scaffold's Makefile must carry the prop and fuzz-smoke targets"
 grep -q '^  prop-fuzz:' .github/workflows/ci.yml || fail "a scaffold's ci.yml must carry the prop-fuzz job"
 # The template's own tooling never reaches a service either (HARNESS.md, "Template tooling that must NOT be copied"):

@@ -150,8 +150,8 @@ vuln:
 # Both already run under `make test` (rapid at its default 100 checks, fuzz targets on their committed seed
 # corpus), so these two targets only turn the volume up.
 FUZZTIME ?= 10s
-prop: ## property tests at 1000 checks per property
-	$(GO) test ./... -run 'Prop' -rapid.checks=1000 -count=1
+prop: ## property tests at 1000 checks per property (only the packages that import rapid)
+	GO=$(GO) ./scripts/prop.sh 1000
 
 fuzz-smoke: ## every Fuzz* target for $(FUZZTIME) each (the CI prop-fuzz job and the nightly run this)
 	GO=$(GO) ./scripts/fuzz-smoke.sh $(FUZZTIME)
