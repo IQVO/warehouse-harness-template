@@ -1032,5 +1032,42 @@ class RepoLint(unittest.TestCase):
         code, out = lint(root)
         self.assertNotIn("[R13]", out)
 
+    # ---- R14 (opt-in) ----
+    def test_r14_service_without_fuzz_or_property_tests_fails_only_when_required(self):
+        files = {"go.mod": "module x\n", "internal/domain/a/a.go": "package a\n",
+                 "internal/domain/a/a_test.go": "package a\nimport \"testing\"\nfunc TestA(t *testing.T) {}\n"}
+        root = make(files)
+        code, out = lint(root)
+        self.assertNotIn("[R14]", out)
+        code, out = lint(root, "--require-pbt")
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("[R14]"), 2)
+        self.assertIn("no native fuzz test", out)
+        self.assertIn("no property-based test", out)
+
+    def test_r14_fuzz_and_rapid_tests_satisfy_the_rule(self):
+        files = {"go.mod": "module x\n", "internal/domain/a/a.go": "package a\n",
+                 "internal/domain/a/a_fuzz_test.go":
+                     "package a\nimport \"testing\"\nfunc FuzzParse(f *testing.F) { f.Fuzz(func(t *testing.T, s string) {}) }\n",
+                 "internal/domain/a/a_prop_test.go":
+                     "package a\nimport (\"testing\"; \"pgregory.net/rapid\")\n"
+                     "func TestAProp(t *testing.T) { rapid.Check(t, func(t *rapid.T) {}) }\n"}
+        code, out = lint(make(files), "--require-pbt")
+        self.assertNotIn("[R14]", out)
+
+    def test_r14_state_machine_form_counts_as_a_property_test(self):
+        files = {"go.mod": "module x\n", "internal/domain/a/a.go": "package a\n",
+                 "internal/domain/a/a_fuzz_test.go":
+                     "package a\nimport \"testing\"\nfunc FuzzParse(f *testing.F) {}\n",
+                 "internal/domain/a/a_prop_test.go":
+                     "package a\nfunc x() { t.Repeat(map[string]func(*rapid.T){\"a\": func(t *rapid.T) {}}) }\n"}
+        code, out = lint(make(files), "--require-pbt")
+        self.assertNotIn("[R14]", out)
+
+    def test_r14_non_go_repo_is_exempt(self):
+        code, out = lint(make({"README.md": "x\n"}), "--require-pbt")
+        self.assertNotIn("[R14]", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

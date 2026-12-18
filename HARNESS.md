@@ -45,6 +45,8 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `integration` (testcontainers) | behaviour | computational | PR | yes | minutes |
 | `mutation-fast` (gremlins, one aggregate) | maintainability | computational | PR | yes | ~1 min |
 | `mutation` (gremlins, full domain) | maintainability | computational | weekly schedule | no (advisory report) | tens of minutes |
+| `prop-fuzz` (rapid properties at 1000 checks + every `Fuzz*` for 10s) | behaviour | computational | PR | yes | ~1-3 min |
+| `fuzz-nightly` (every `Fuzz*` for 5 min) | behaviour | computational | daily schedule | no (opens the `harness:red` issue) | up to 2 h |
 | `vuln` (govulncheck) | maintainability | computational | PR | yes | seconds |
 | `api-lint` (Spectral) | maintainability | computational | PR | yes | seconds |
 | `docs-api-drift` | maintainability | computational | PR | yes | seconds |
@@ -439,7 +441,7 @@ outside the Makefile (a workflow `run:` line passing `-coverpkg` itself) or a Ma
 runs (directly or through a target that has `coverage` as a prerequisite; in this repository `ci.yml.template` counts
 as a workflow), **R12** harness files: `CLAUDE.md` and `AGENTS.md` both exist and one is a symlink to the other (two
 regular files drift), `INCIDENTS.md` and `HARNESS.md` exist, and the real guide carries a `harness-template: v<N>`
-marker; in this template repository it checks the template's own files plus `CLAUDE.md.template`. `# repo-lint: ignore` suppresses one line
+marker; in this template repository it checks the template's own files plus `CLAUDE.md.template`; **R14** (opt-in, `--require-pbt`) a Go service with no native `Fuzz*` test or no `pgregory.net/rapid` property test. `# repo-lint: ignore` suppresses one line
 (say why; for R9 put it in the first lines of the test, for R10 on the ConfigMap's `kind:` line). Tests:
 `scripts/harness/test_repo_lint.py`; the cases named `incident` are the real incidents and must keep failing the lint.
 `ci.yml.template` ships the matching `chart-tests` job (every chart test, PyYAML installed hash-pinned from
