@@ -60,6 +60,12 @@ Checks
                       (incident 2026-12-02: 39 services ran CI on tag-pinned actions, an unversioned Spectral install and
                       govulncheck@latest, all rendered from this template; nothing failed a repo for it)
 
+  R14 pbt-fuzz        (opt-in: --require-pbt) a Go service (go.mod + internal/domain) has at least one native `Fuzz*`
+                      test and at least one pgregory.net/rapid property test (`rapid.Check` / `rapid.MakeCheck` /
+                      `rapid.T.Repeat`) in its *_test.go files. The template repo itself is exempt.
+                      (gap 2026-12: ~46 Go services had no property-based or fuzz test at all; only the GS1 scan
+                      parser had one. Schemathesis covers the REST contract, not the domain, projectors or decoders)
+
 Usage: repo_lint.py [--root .] [--stale-owners claudioed,other]   exit 0 clean, 1 findings.
 Suppress one line with the text `repo-lint: ignore` on it (use sparingly, say why).
 """
@@ -977,9 +983,51 @@ def check_pins(root, path):
             check_shell(root, rp, first + n - 1, shell, wd is not None)
 
 
+# ---- R14: property-based and fuzz tests exist (opt-in) ------------------------------------------------
+FUZZ_RX = re.compile(r"^func\s+Fuzz[A-Za-z0-9_]*\s*\(\s*\w+\s+\*testing\.F\s*\)", re.M)
+RAPID_RX = re.compile(r"\brapid\.(?:Check|MakeCheck)\s*\(|\.Repeat\s*\(\s*map\[string\]func\(\*rapid\.T\)")
+
+
+def go_test_files(root):
+    for dp, dns, fns in os.walk(root):
+        dns[:] = [d for d in dns if d not in (".git", "node_modules", "vendor", ".claude", "web")]
+        for fn in fns:
+            if fn.endswith("_test.go"):
+                yield os.path.join(dp, fn)
+
+
+def check_pbt_fuzz(root):
+    """R14: a Go service has >= 1 Fuzz* and >= 1 rapid property test."""
+    if not os.path.isfile(os.path.join(root, "go.mod")) or not os.path.isdir(os.path.join(root, "internal", "domain")):
+        return
+    if is_template_repo(root):
+        return
+    fuzz = prop = False
+    for f in go_test_files(root):
+        text = read(f)
+        fuzz = fuzz or bool(FUZZ_RX.search(text))
+        prop = prop or bool(RAPID_RX.search(text))
+        if fuzz and prop:
+            return
+    if not fuzz:
+        err("R14", "go.mod", 0, "the service has no native fuzz test (`func FuzzXxx(f *testing.F)` in a _test.go file)",
+            "request DTOs, CloudEvents envelopes and MCP/A2A arguments are decoded from untrusted bytes; with no fuzz "
+            "target nothing proves a malformed input cannot panic a handler or a consumer",
+            "add `*_fuzz_test.go` targets with a committed seed corpus (see .claude/rules/fleet/property-and-fuzz-testing.md); "
+            "`make fuzz-smoke` runs them")
+    if not prop:
+        err("R14", "go.mod", 0, "the service has no property-based test (pgregory.net/rapid: `rapid.Check`, `rapid.T.Repeat`)",
+            "example-based tests only pin the cases someone thought of; aggregate invariants (never negative, "
+            "only legal transitions, replay is idempotent) must hold for every command sequence",
+            "add `*_prop_test.go` with a rapid state machine for the richest aggregate (see "
+            ".claude/rules/fleet/property-and-fuzz-testing.md); `make prop` runs them")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
+    ap.add_argument("--require-pbt", action="store_true",
+                    help="R14: require a Fuzz* test and a rapid property test in a Go service")
     ap.add_argument("--stale-owners", default=os.environ.get("HARNESS_STALE_OWNERS", ",".join(STALE_OWNERS_DEFAULT)))
     a = ap.parse_args()
     root = os.path.abspath(a.root)
@@ -994,6 +1042,8 @@ def main():
     check_configmaps_mounted(root)
     check_coverage_scope(root)
     check_harness_files(root)
+    if a.require_pbt:
+        check_pbt_fuzz(root)
     for w in workflow_sources(root):
         check_pins(root, w)
     for e in errors:

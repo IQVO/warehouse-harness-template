@@ -183,6 +183,33 @@ jobs:
   # so this job, the scheduled `mutation` job below and `make mutation` all
   # agree. The exhaustive run stays in the `mutation` job.
   # ============================================================
+  # CLASSIFICATION: PROPERTY-BASED + FUZZ TESTING (fleet rule property-and-fuzz-testing)
+  # ============================================================
+  # Property tests (pgregory.net/rapid) at 1000 checks and every Fuzz* target for 10s. Both also run, at
+  # their defaults, inside `make test`; this job turns the volume up. No Docker: tests behind the
+  # `integration` tag are not in scope. A crashing fuzz input is under testdata/fuzz/<Target>/: commit it
+  # as a regression seed in the PR that fixes the bug. The nightly run is fuzz-nightly.yml.
+  prop-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Property tests (make prop)
+        run: make prop
+      - name: Fuzz smoke (make fuzz-smoke)
+        run: make fuzz-smoke
+      - name: Upload crashing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: fuzz-crashers
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
+
+  # ============================================================
   # CLASSIFICATION: TEST QUALITY (MUTATION TESTING, fast subset)
   # ============================================================
   mutation-fast:
