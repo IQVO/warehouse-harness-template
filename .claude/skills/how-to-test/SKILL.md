@@ -13,6 +13,19 @@ bar is layered — passing `go test` is necessary but is the WEAKEST signal
 of the four; mutation testing exists specifically because green tests can
 assert nothing.
 
+## Test first: red, then green
+
+Tests written after the code confirm the code, not the requirement. For every task that changes behaviour:
+
+1. Read the spec or the issue and list the acceptance criteria.
+2. Write one test per criterion BEFORE the implementation, run them, and confirm each fails for the right reason.
+3. Implement until they pass, then run `make check-fast` (`make check-all` before pushing).
+4. If you must change an EXISTING assertion (or lower a gate threshold), add `// changed because: <reason>`
+   (`# changed because:` in YAML, Makefile, Gherkin) in the same file. The Stop gate (`scripts/harness/diff_guard.py`)
+   refuses to let the turn end without it. If the old assertion was right, restore it and fix the code instead.
+
+A diff that rewrites many assertions is a flag for the reviewer, not a green light: read the test changes first.
+
 ## The four layers, in order of what they actually prove
 
 1. **Unit tests** (`go test ./...`) — prove the code runs without
