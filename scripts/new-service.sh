@@ -37,7 +37,7 @@
 #                  CONTEXT in source and urn, the warehouse fleet the REPO)
 #                  e.g. bash scripts/new-service.sh customer-ordering order commerce customer-ordering retailnetwork
 # Then run:
-#   go get github.com/cloudevents/sdk-go/v2@latest github.com/segmentio/kafka-go
+#   go get github.com/cloudevents/sdk-go/v2@latest github.com/segmentio/kafka-go pgregory.net/rapid@v1.3.0
 #   go test ./internal/adapters/kafka/cloudevents/...
 # Omit both event args for a service with no Kafka I/O (and delete
 # .claude/rules/integration-events.md). There is NO envelope toggle to

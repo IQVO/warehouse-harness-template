@@ -2,7 +2,10 @@ module github.com/claudioed/warehouse-harness-template
 
 go 1.27.4
 
-require github.com/arch-go/arch-go v1.7.0
+require (
+	github.com/arch-go/arch-go v1.7.0
+	pgregory.net/rapid v1.3.0
+)
 
 require (
 	github.com/fatih/color v1.18.0 // indirect
