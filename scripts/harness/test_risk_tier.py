@@ -115,6 +115,7 @@ class Packet(unittest.TestCase):
         body = GOOD.replace("proven by `TestReservationExpires`", "and it works")
         self.assertTrue(any("names no test" in m for m in rt.check_packet(body)))
         self.assertEqual(rt.check_packet(GOOD.replace("`TestReservationExpires`", "`features/reservation_expiry.feature`")), [])
+        self.assertEqual(rt.check_packet(GOOD.replace("`TestReservationExpires`", "`scripts/harness/test_risk_tier.py`")), [])
 
     def test_a_failing_gate_is_a_finding(self):
         body = GOOD.replace("`make integration` exit 0", "`make integration` exit 2")

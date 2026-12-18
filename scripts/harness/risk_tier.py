@@ -162,7 +162,8 @@ def classify(files: list[dict], cfg: dict, template_files: dict[str, bytes] | No
 
 # ---------------------------------------------------------------------------------------- evidence packet
 SECTION_RX = re.compile(r"^##\s+(.+?)\s*$", re.M)
-TEST_NAME_RX = re.compile(r"`([^`]*(?:\bTest\w+|\bFuzz\w+|\bBenchmark\w+|\.feature(?::\d+)?|_test\.go)[^`]*)`")
+TEST_NAME_RX = re.compile(
+    r"`([^`]*(?:\bTest\w+|\bFuzz\w+|\bBenchmark\w+|\.feature(?::\d+)?|_test\.go|\btest_\w+\.py|\.test\.[jt]sx?)[^`]*)`")
 EXIT_RX = re.compile(r"\bexit(?:\s*code)?\s*[:=]?\s*(\d+)", re.I)
 
 
@@ -183,7 +184,7 @@ def check_packet(body: str) -> list[str]:
     intent = s.get("intent", "")
     if not intent:
         out.append("`## Intent` is empty: one line saying what the change does, naming the test that proves it "
-                   "(`TestX`, `FuzzX` or `features/x.feature`)")
+                   "(`TestX`, `FuzzX`, `features/x.feature` or `test_x.py`)")
     elif not TEST_NAME_RX.search(intent):
         out.append("`## Intent` names no test: end the line with the test that proves it in backticks, e.g. `TestReserveStock`")
     if len(s.get("ruled out", "")) < 10:
