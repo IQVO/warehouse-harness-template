@@ -1,0 +1,81 @@
+name: Risk tier
+
+# ADR 0002 decisions 1, 2 and 4 (template-managed, byte-identical in every repo; edit it in warehouse-harness-template).
+# Classifies the PR (risk:low|medium|high), labels it, checks the evidence packet in the PR body and, once the repo opts in
+# with `enforce_approval: true` in .github/risk-tiers.yml, the owner's approval on the current head of a high PR.
+#
+# Safety: `pull_request_target` runs THIS file as it is on the base branch, and nothing from the PR head is ever executed.
+# The classifier comes from the template checkout, the tier config from the base branch, so a PR cannot loosen its own
+# tier. The head is only fetched to read its diff and its file bytes (`git diff`, `git show`).
+# The job is NOT a required status context until the owner flips it, so a red job is a visible nudge, not a block.
+on:
+  pull_request_target:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: risk-tier-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  risk-tier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: IQVO/warehouse-harness-template
+          ref: develop
+          path: .template
+          persist-credentials: false
+      - name: Classify, check the evidence packet, report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          git fetch -q origin "refs/pull/${PR}/head:pr-head"
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          gh api "repos/${REPO}/pulls/${PR}/reviews" --paginate --jq '.[]' | jq -s '.' > "$RUNNER_TEMP/reviews.json" || echo '[]' > "$RUNNER_TEMP/reviews.json"
+          # spec-breaking status of the head commit (pass | fail | unknown while pending or absent)
+          sb=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --jq '[.check_runs[] | select(.name | test("spec-breaking"))] | if length == 0 then "unknown" elif all(.[]; .conclusion == "success") then "pass" elif any(.[]; .conclusion == "failure") then "fail" else "unknown" end' 2>/dev/null || echo unknown)
+          set +e
+          python3 .template/scripts/harness/risk_tier.py --config .github/risk-tiers.yml --base "origin/${BASE_REF}" --head pr-head \
+            --template .template --spec-breaking "$sb" --body-file "$RUNNER_TEMP/body.md" --author "$AUTHOR" --base-ref "$BASE_REF" \
+            --head-sha "$HEAD_SHA" --reviews-json "$RUNNER_TEMP/reviews.json" --json > "$RUNNER_TEMP/tier.json"
+          rc=$?
+          set -e
+          [ $rc -eq 0 ] || { cat "$RUNNER_TEMP/tier.json"; exit $rc; }
+          tier=$(jq -r .tier "$RUNNER_TEMP/tier.json")
+          {
+            echo "## risk:${tier}"
+            jq -r '"\(.changed_lines) changed lines (generated files excluded)"' "$RUNNER_TEMP/tier.json"
+            jq -r '.reasons[] | "- " + .' "$RUNNER_TEMP/tier.json"
+            jq -r '.findings[] | "- **FINDING** " + .' "$RUNNER_TEMP/tier.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # labels: best effort (a fork PR token cannot write)
+          for t in low medium high; do gh label create "risk:${t}" --color "$( [ $t = high ] && echo d73a4a || ([ $t = medium ] && echo fbca04 || echo 0e8a16))" --force >/dev/null 2>&1 || true; done
+          for t in low medium high; do [ "$t" = "$tier" ] || gh pr edit "$PR" --remove-label "risk:${t}" >/dev/null 2>&1 || true; done
+          gh pr edit "$PR" --add-label "risk:${tier}" >/dev/null 2>&1 || echo "::warning::could not label the PR (read-only token)"
+          n=$(jq '.findings | length' "$RUNNER_TEMP/tier.json")
+          if [ "$n" -gt 0 ]; then
+            jq -r '.findings[] | "::error::" + .' "$RUNNER_TEMP/tier.json"
+            exit 1
+          fi
