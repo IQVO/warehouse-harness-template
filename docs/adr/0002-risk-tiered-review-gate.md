@@ -2,18 +2,16 @@
 
 ## Status
 
-Accepted 2026-12-18 (owner) for decisions 1, 2, 4 and 5. Decision 3 (an AI reviewer in CI) is **rejected** (owner, 2026-12-18:
-"we dont need ai review"); it stays off, in line with ADR 0001 decision 4 and the removal of `ai-review.yml`.
-Implemented in the PR that sets this status: `scripts/harness/risk_tier.py`, `.github/workflows/risk-tier.yml`,
-`.github/risk-tiers.yml`, `.github/pull_request_template.md`, the `hook.py pre` agent-approval guard, and
-`docs/runbook-agent-identity.md`. Decision 4's separate GitHub identity (the App) and the required status context wait on the
-owner creating the App; until then the hook guard is the enforcement and `enforce_approval` stays false.
+Accepted 2026-12-18 (owner) for decisions 1, 2, 4 and 5. There is no AI reviewer in CI (owner, 2026-12-18: "we dont need ai review"; ADR 0001
+decision 4 removed `ai-review.yml`). Implemented in the PR that sets this status: `scripts/harness/risk_tier.py`,
+`.github/workflows/risk-tier.yml`, `.github/risk-tiers.yml`, `.github/pull_request_template.md`, the `hook.py pre` agent-approval
+guard and `docs/runbook-agent-identity.md`. Decision 4's separate GitHub identity (the App) and the required status context wait on
+the owner creating the App; until then the hook guard is the enforcement and `enforce_approval` stays false.
 
 ## Context
 
 The reference is *Quality Gates and Review* (Chapter 13, O'Reilly Early Release). Its claim: when agents write most
-of the code, safety comes from layered gates. The gates are cheap and deterministic first, an independent
-inferential reviewer next, and a human last. The human's attention goes where a change's blast radius sets it, not
+of the code, safety comes from layered gates. The gates are cheap and deterministic first, and a human last. The human's attention goes where a change's blast radius sets it, not
 to every line.
 
 We measured the fleet on 2026-12-17:
@@ -66,9 +64,7 @@ We measured the fleet on 2026-12-17:
 
    The `risk-tier` job fails on a PR without the packet, so the agent fixes it before anyone looks.
 
-3. **An AI reviewer as a CI job: rejected (owner, 2026-12-18).** No inferential reviewer runs in CI. The local, on-demand
-   `code-review`, `architecture-review` and `domain-review` subagents stay as guides (ADR 0001 decision 4). Any future
-   inferential CI sensor still needs a "did it act" signal and calibration against human labels before it may block.
+3. **No AI reviewer in CI** (owner, 2026-12-18). Review is the deterministic layers above plus the human.
 
 4. **Human approval for high tier through a separate agent identity** (accepted 2026-12-18; reverses the 2026-09-13
    local-only decision for that tier):
@@ -102,7 +98,7 @@ We measured the fleet on 2026-12-17:
   `ci.yml` change a template-managed file, not to loosen the tier.
 - Decisions 1, 2 and 5 cost CPU only and ship through the normal template sync. The `risk-tier` check starts
   advisory (not a required context) for one sync cycle so the false-tier rate can be read, then becomes required.
-- Decision 3 is rejected, so this ADR adds no model spend. The deterministic layers and the human are the whole gate.
+- This ADR adds no model spend: the deterministic layers and the human are the whole gate.
 - Decision 4 needs a GitHub App created in the IQVO org and every agent runtime's `gh` auth switched to its
   installation token. Until then the hook guard is the only enforcement, and an agent with the owner's token can
   still go around it outside a hooked session.
