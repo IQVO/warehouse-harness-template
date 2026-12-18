@@ -18,6 +18,10 @@ linter already catches.
 
 ## What to look for, in priority order
 
+0. **Test changes first.** Read the diff of every `_test.go` / `.feature` BEFORE the production code. An existing
+   assertion that was edited or deleted needs a `changed because:` comment in the same file
+   (`python3 scripts/harness/diff_guard.py` checks it); a new test whose expected values are copied from the
+   implementation under test asserts nothing about the requirement. A lowered gate threshold is a blocking finding.
 1. **Domain logic leaking into the wrong layer.** Business rules belong
    in internal/domain/, not in an HTTP handler, a Kafka consumer, or a
    repository adapter. If a handler in internal/adapters/inbound/http/

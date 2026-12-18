@@ -54,6 +54,7 @@ V4_MANAGED = [
     "scripts/harness/red_issue.py",        # also in v3.MANAGED, but re-listed here so migrate_v4 alone
                                             # (without re-running migrate_v3) still picks up --draft.
     "scripts/harness/test_red_issue.py",
+    "scripts/harness/diff_guard.py",        # Stop-gate sensor: a changed assertion or a lowered gate needs `changed because:`
     ".claude/skills/system-assets-release/SKILL.md",  # generic skill: build system/<version>/ per release
     "INCIDENTS.md",                         # the fleet-shared incident log: ONE file, byte-identical everywhere. It was
                                             # never managed before and forked into 8 variants; add rows HERE first.
