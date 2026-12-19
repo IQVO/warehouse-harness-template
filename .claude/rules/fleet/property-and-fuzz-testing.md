@@ -116,6 +116,7 @@ The structure follows Hebert's description: a model, commands, preconditions and
 - `prop-fuzz` on every PR: Go runs `make prop` (`-rapid.checks=1000`, names contain `Prop`) and
   `make fuzz-smoke`; TS runs `FC_RUNS=2000 npm run test:prop`; Python runs Hypothesis with the `ci` profile.
 - `mutation-fast` / `mutation` as described in section 4.
+- `repo_lint` R14 (always on) fails a repo with no property/fuzz tests, no `prop-fuzz` job or no `fuzz-nightly.yml`.
 - `fuzz-nightly.yml`: each fuzz target runs for 5 minutes, and properties run at 50k fast-check runs or 10k
   Hypothesis examples. A crash uploads its artifact and opens the `harness:red` issue. It never blocks a PR.
 

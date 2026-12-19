@@ -60,9 +60,12 @@ Checks
                       (incident 2026-12-02: 39 services ran CI on tag-pinned actions, an unversioned Spectral install and
                       govulncheck@latest, all rendered from this template; nothing failed a repo for it)
 
-  R14 pbt-fuzz        (opt-in: --require-pbt) a Go service (go.mod + internal/domain) has at least one native `Fuzz*`
+  R14 pbt-fuzz        (always on; `--require-pbt` is a no-op) a Go service (go.mod + internal/domain) has at least one native `Fuzz*`
                       test and at least one pgregory.net/rapid property test (`rapid.Check` / `rapid.MakeCheck` /
-                      `rapid.T.Repeat`) in its *_test.go files. The template repo itself is exempt.
+                      `rapid.T.Repeat`) in its *_test.go files. A vitest app needs fast-check + @fast-check/vitest and a `*.prop.test.ts(x)`;
+                      a Python project with tests/ needs tests/test_properties.py using Hypothesis. Every one of them
+                      also needs a `prop-fuzz` job in ci.yml and `.github/workflows/fuzz-nightly.yml`. The template
+                      repo itself is exempt.
                       (gap 2026-12: ~46 Go services had no property-based or fuzz test at all; only the GS1 scan
                       parser had one. Schemathesis covers the REST contract, not the domain, projectors or decoders)
 
@@ -996,38 +999,98 @@ def go_test_files(root):
                 yield os.path.join(dp, fn)
 
 
+def _has_file(root, rel):
+    return os.path.isfile(os.path.join(root, rel))
+
+
+def _pbt_ci_wiring(root, how):
+    """R14: the CI job that RUNS the property/fuzz tests and the nightly that runs them deeper must exist."""
+    ci = os.path.join(root, ".github", "workflows", "ci.yml")
+    if os.path.isfile(ci) and not re.search(r"^  prop-fuzz:\s*$", read(ci), re.M):
+        err("R14", ".github/workflows/ci.yml", 0, "ci.yml has no `prop-fuzz` job",
+            "property and fuzz tests that only run inside the generic test job are skipped the day someone narrows "
+            "that job; a dedicated job runs them at depth and is the step a reviewer can see",
+            f"add the `prop-fuzz` job ({how}) from the fleet rule .claude/rules/fleet/property-and-fuzz-testing.md")
+    if not _has_file(root, ".github/workflows/fuzz-nightly.yml"):
+        err("R14", ".github/workflows/fuzz-nightly.yml", 0, "no `fuzz-nightly.yml` workflow",
+            "a 10-second smoke finds shallow crashes only; the deep run is the nightly, and a red nightly opens the "
+            "`harness:red` issue instead of blocking a PR",
+            "add .github/workflows/fuzz-nightly.yml (daily cron + workflow_dispatch) as in the fleet rule")
+
+
+def _node_service(root):
+    pj = os.path.join(root, "package.json")
+    if not os.path.isfile(pj) or os.path.isfile(os.path.join(root, "go.mod")):
+        return False
+    try:
+        d = json.loads(read(pj))
+    except ValueError:
+        return False
+    return "vitest" in {**d.get("dependencies", {}), **d.get("devDependencies", {})}
+
+
+def _py_service(root):
+    if os.path.isfile(os.path.join(root, "go.mod")) or os.path.isfile(os.path.join(root, "package.json")):
+        return False
+    tests = os.path.join(root, "tests")
+    return os.path.isdir(tests) and any(f.startswith("test_") and f.endswith(".py") for f in os.listdir(tests))
+
+
 def check_pbt_fuzz(root):
-    """R14: a Go service has >= 1 Fuzz* and >= 1 rapid property test."""
-    if not os.path.isfile(os.path.join(root, "go.mod")) or not os.path.isdir(os.path.join(root, "internal", "domain")):
-        return
+    """R14: every service carries property-based and fuzz tests, a `prop-fuzz` CI job and a nightly.
+    Go: >= 1 Fuzz* and >= 1 rapid test. Node (vitest): fast-check + a *.prop.test.ts(x). Python: Hypothesis."""
     if is_template_repo(root):
         return
-    fuzz = prop = False
-    for f in go_test_files(root):
-        text = read(f)
-        fuzz = fuzz or bool(FUZZ_RX.search(text))
-        prop = prop or bool(RAPID_RX.search(text))
-        if fuzz and prop:
-            return
-    if not fuzz:
-        err("R14", "go.mod", 0, "the service has no native fuzz test (`func FuzzXxx(f *testing.F)` in a _test.go file)",
-            "request DTOs, CloudEvents envelopes and MCP/A2A arguments are decoded from untrusted bytes; with no fuzz "
-            "target nothing proves a malformed input cannot panic a handler or a consumer",
-            "add `*_fuzz_test.go` targets with a committed seed corpus (see .claude/rules/fleet/property-and-fuzz-testing.md); "
-            "`make fuzz-smoke` runs them")
-    if not prop:
-        err("R14", "go.mod", 0, "the service has no property-based test (pgregory.net/rapid: `rapid.Check`, `rapid.T.Repeat`)",
-            "example-based tests only pin the cases someone thought of; aggregate invariants (never negative, "
-            "only legal transitions, replay is idempotent) must hold for every command sequence",
-            "add `*_prop_test.go` with a rapid state machine for the richest aggregate (see "
-            ".claude/rules/fleet/property-and-fuzz-testing.md); `make prop` runs them")
+    if os.path.isfile(os.path.join(root, "go.mod")) and os.path.isdir(os.path.join(root, "internal", "domain")):
+        fuzz = prop = False
+        for f in go_test_files(root):
+            text = read(f)
+            fuzz = fuzz or bool(FUZZ_RX.search(text))
+            prop = prop or bool(RAPID_RX.search(text))
+            if fuzz and prop:
+                break
+        if not fuzz:
+            err("R14", "go.mod", 0, "the service has no native fuzz test (`func FuzzXxx(f *testing.F)` in a _test.go file)",
+                "request DTOs, CloudEvents envelopes and MCP/A2A arguments are decoded from untrusted bytes; with no fuzz "
+                "target nothing proves a malformed input cannot panic a handler or a consumer",
+                "add `*_fuzz_test.go` targets with a committed seed corpus (see .claude/rules/fleet/property-and-fuzz-testing.md); "
+                "`make fuzz-smoke` runs them")
+        if not prop:
+            err("R14", "go.mod", 0, "the service has no property-based test (pgregory.net/rapid: `rapid.Check`, `rapid.T.Repeat`)",
+                "example-based tests only pin the cases someone thought of; aggregate invariants (never negative, "
+                "only legal transitions, replay is idempotent) must hold for every command sequence",
+                "add `*_prop_test.go` with a rapid state machine for the richest aggregate (see "
+                ".claude/rules/fleet/property-and-fuzz-testing.md); `make prop` runs them")
+        _pbt_ci_wiring(root, "`make prop` + `make fuzz-smoke`, uploads fuzz-crashers on failure")
+    elif _node_service(root):
+        pj = json.loads(read(os.path.join(root, "package.json")))
+        deps = {**pj.get("dependencies", {}), **pj.get("devDependencies", {})}
+        has_tests = False
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [d for d in dns if d not in (".git", "node_modules", "dist", "build", ".claude")]
+            if any(".prop.test." in fn for fn in fns):
+                has_tests = True
+                break
+        if "fast-check" not in deps or "@fast-check/vitest" not in deps or not has_tests:
+            err("R14", "package.json", 0, "the app has no fast-check property tests (`fast-check` + `@fast-check/vitest` and a `*.prop.test.ts(x)`)",
+                "parsers, formatters, mappers and client state are fed arbitrary input in production; example tests pin "
+                "only the cases someone thought of",
+                "add `*.prop.test.ts(x)` files and the `test:prop` script (see .claude/rules/fleet/property-and-fuzz-testing.md)")
+        _pbt_ci_wiring(root, "`FC_RUNS=2000 npm run test:prop`")
+    elif _py_service(root):
+        props = os.path.join(root, "tests", "test_properties.py")
+        if not (os.path.isfile(props) and "hypothesis" in read(props)):
+            err("R14", "tests/test_properties.py", 0, "the project has no Hypothesis property tests (tests/test_properties.py)",
+                "builders, parsers and the HTTP client are fed arbitrary input; example tests pin only the cases someone thought of",
+                "add tests/test_properties.py and tests/test_fuzz.py with Hypothesis (see .claude/rules/fleet/property-and-fuzz-testing.md)")
+        _pbt_ci_wiring(root, "`make prop` with HYPOTHESIS_PROFILE=ci")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
     ap.add_argument("--require-pbt", action="store_true",
-                    help="R14: require a Fuzz* test and a rapid property test in a Go service")
+                    help="accepted for compatibility: R14 (property/fuzz tests + prop-fuzz job + nightly) is always on")
     ap.add_argument("--stale-owners", default=os.environ.get("HARNESS_STALE_OWNERS", ",".join(STALE_OWNERS_DEFAULT)))
     a = ap.parse_args()
     root = os.path.abspath(a.root)
@@ -1042,8 +1105,7 @@ def main():
     check_configmaps_mounted(root)
     check_coverage_scope(root)
     check_harness_files(root)
-    if a.require_pbt:
-        check_pbt_fuzz(root)
+    check_pbt_fuzz(root)
     for w in workflow_sources(root):
         check_pins(root, w)
     for e in errors:

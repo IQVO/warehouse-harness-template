@@ -1032,39 +1032,62 @@ class RepoLint(unittest.TestCase):
         code, out = lint(root)
         self.assertNotIn("[R13]", out)
 
-    # ---- R14 (opt-in) ----
-    def test_r14_service_without_fuzz_or_property_tests_fails_only_when_required(self):
-        files = {"go.mod": "module x\n", "internal/domain/a/a.go": "package a\n",
-                 "internal/domain/a/a_test.go": "package a\nimport \"testing\"\nfunc TestA(t *testing.T) {}\n"}
-        root = make(files)
+    # ---- R14 (always on) ----
+    GO_BASE = {"go.mod": "module x\n", "internal/domain/a/a.go": "package a\n"}
+    GO_FUZZ = {"internal/domain/a/a_fuzz_test.go":
+                   "package a\nimport \"testing\"\nfunc FuzzParse(f *testing.F) { f.Fuzz(func(t *testing.T, s string) {}) }\n",
+               "internal/domain/a/a_prop_test.go":
+                   "package a\nimport (\"testing\"; \"pgregory.net/rapid\")\n"
+                   "func TestAProp(t *testing.T) { rapid.Check(t, func(t *rapid.T) {}) }\n"}
+    CI_PF = {".github/workflows/ci.yml": "name: CI\non: push\njobs:\n  prop-fuzz:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make prop\n",
+             ".github/workflows/fuzz-nightly.yml": "name: n\non: workflow_dispatch\njobs:\n  f:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make prop\n"}
+
+    def test_r14_service_without_fuzz_or_property_tests_fails_without_any_flag(self):
+        root = make(dict(self.GO_BASE, **{"internal/domain/a/a_test.go": "package a\nimport \"testing\"\nfunc TestA(t *testing.T) {}\n"}))
         code, out = lint(root)
-        self.assertNotIn("[R14]", out)
-        code, out = lint(root, "--require-pbt")
         self.assertEqual(code, 1)
-        self.assertEqual(out.count("[R14]"), 2)
         self.assertIn("no native fuzz test", out)
         self.assertIn("no property-based test", out)
 
-    def test_r14_fuzz_and_rapid_tests_satisfy_the_rule(self):
-        files = {"go.mod": "module x\n", "internal/domain/a/a.go": "package a\n",
-                 "internal/domain/a/a_fuzz_test.go":
-                     "package a\nimport \"testing\"\nfunc FuzzParse(f *testing.F) { f.Fuzz(func(t *testing.T, s string) {}) }\n",
-                 "internal/domain/a/a_prop_test.go":
-                     "package a\nimport (\"testing\"; \"pgregory.net/rapid\")\n"
-                     "func TestAProp(t *testing.T) { rapid.Check(t, func(t *rapid.T) {}) }\n"}
-        code, out = lint(make(files), "--require-pbt")
+    def test_r14_fuzz_rapid_and_ci_wiring_satisfy_the_rule(self):
+        code, out = lint(make(dict(self.GO_BASE, **self.GO_FUZZ, **self.CI_PF)))
         self.assertNotIn("[R14]", out)
 
     def test_r14_state_machine_form_counts_as_a_property_test(self):
-        files = {"go.mod": "module x\n", "internal/domain/a/a.go": "package a\n",
-                 "internal/domain/a/a_fuzz_test.go":
-                     "package a\nimport \"testing\"\nfunc FuzzParse(f *testing.F) {}\n",
-                 "internal/domain/a/a_prop_test.go":
-                     "package a\nfunc x() { t.Repeat(map[string]func(*rapid.T){\"a\": func(t *rapid.T) {}}) }\n"}
-        code, out = lint(make(files), "--require-pbt")
+        files = dict(self.GO_BASE, **self.CI_PF)
+        files["internal/domain/a/a_fuzz_test.go"] = "package a\nimport \"testing\"\nfunc FuzzParse(f *testing.F) {}\n"
+        files["internal/domain/a/a_prop_test.go"] = ("package a\nfunc x() { t.Repeat(map[string]func(*rapid.T){\"a\": "
+                                                       "func(t *rapid.T) {}}) }\n")
+        code, out = lint(make(files))
         self.assertNotIn("[R14]", out)
 
-    def test_r14_non_go_repo_is_exempt(self):
+    def test_r14_missing_prop_fuzz_job_and_nightly_are_findings(self):
+        files = dict(self.GO_BASE, **self.GO_FUZZ)
+        files[".github/workflows/ci.yml"] = "name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+        code, out = lint(make(files))
+        self.assertIn("no `prop-fuzz` job", out)
+        self.assertIn("no `fuzz-nightly.yml`", out)
+
+    def test_r14_node_app_needs_fast_check_and_prop_tests(self):
+        pj = '{"devDependencies": {"vitest": "1"}}'
+        code, out = lint(make(dict({"package.json": pj}, **self.CI_PF)))
+        self.assertIn("no fast-check property tests", out)
+        pj = '{"devDependencies": {"vitest": "1", "fast-check": "1", "@fast-check/vitest": "1"}}'
+        code, out = lint(make(dict({"package.json": pj, "src/a.prop.test.ts": "x"}, **self.CI_PF)))
+        self.assertNotIn("[R14]", out)
+
+    def test_r14_python_project_needs_hypothesis_properties(self):
+        base = dict({"tests/test_a.py": "x = 1\n"}, **self.CI_PF)
+        code, out = lint(make(base))
+        self.assertIn("no Hypothesis property tests", out)
+        code, out = lint(make(dict(base, **{"tests/test_properties.py": "from hypothesis import given\n"})))
+        self.assertNotIn("[R14]", out)
+
+    def test_r14_non_service_repo_is_exempt(self):
+        code, out = lint(make({"README.md": "x\n"}))
+        self.assertNotIn("[R14]", out)
+
+    def test_r14_require_pbt_flag_is_still_accepted(self):
         code, out = lint(make({"README.md": "x\n"}), "--require-pbt")
         self.assertNotIn("[R14]", out)
 
