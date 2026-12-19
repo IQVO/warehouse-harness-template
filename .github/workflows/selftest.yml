@@ -119,6 +119,8 @@ jobs:
         run: make fuzz-smoke
       - name: A Kafka-capable scaffold's CloudEvents helper ships green property and fuzz tests
         run: bash tools/test_cloudevents_pbt.sh
+      - name: fuzz-smoke total budget (tools/test_fuzz_smoke_budget.sh)
+        run: bash tools/test_fuzz_smoke_budget.sh
       - name: Upload crashing fuzz inputs
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
