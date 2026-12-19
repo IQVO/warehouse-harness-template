@@ -1092,5 +1092,81 @@ class RepoLint(unittest.TestCase):
         self.assertNotIn("[R14]", out)
 
 
+    # ---- R15: ci-gate stays honest ----------------------------------------------------------------------
+    GATE_WF = """
+        name: CI
+        on: push
+        jobs:
+          lint:
+            runs-on: x
+            steps:
+              - run: true
+          test:
+            runs-on: x
+            steps:
+              - run: true
+          ci-gate:
+            runs-on: x
+            if: always()
+            needs:
+              - lint
+              - test
+            steps:
+              - run: true
+          docker-publish:
+            runs-on: x
+            needs: [ci-gate]
+            if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+            steps:
+              - run: true
+          release:
+            runs-on: x
+            needs: [docker-publish]
+            if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+            steps:
+              - run: true
+    """
+
+    def r15(self, wf):
+        code, out = lint(make({".github/workflows/ci.yml": wf}))
+        return code, [l for l in out.splitlines() if l.startswith("error [R15]")], out
+
+    def test_r15_complete_gate_is_green(self):
+        code, found, out = self.r15(self.GATE_WF)
+        self.assertEqual((code, found), (0, []), out)
+
+    def test_r15_a_job_left_out_of_the_gate(self):
+        wf = self.GATE_WF.replace("          test:\n", "          test:\n").replace(
+            "              - lint\n              - test\n", "              - lint\n")
+        code, found, out = self.r15(wf)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(len(found), 1, out)
+        self.assertIn("does not need `test`", found[0])
+        self.assertIn("WHY:", out)
+        self.assertIn("FIX:", out)
+
+    def test_r15_publish_job_that_skips_the_gate(self):
+        wf = self.GATE_WF.replace("needs: [ci-gate]", "needs: [lint]")
+        code, found, out = self.r15(wf)
+        self.assertEqual(code, 1, out)
+        self.assertIn("publish job `docker-publish` does not wait for `ci-gate`", found[0])
+
+    def test_r15_publish_job_behind_another_publish_job_is_fine(self):
+        code, found, out = self.r15(self.GATE_WF)   # release needs docker-publish only
+        self.assertEqual(found, [], out)
+
+    def test_r15_without_a_ci_gate_job_nothing_is_checked(self):
+        wf = "name: CI\non: push\njobs:\n  lint:\n    runs-on: x\n    steps:\n      - run: true\n"
+        code, found, out = self.r15(wf)
+        self.assertEqual((code, found), (0, []), out)
+
+    def test_r15_inline_and_scalar_needs_forms(self):
+        wf = self.GATE_WF.replace("            needs:\n              - lint\n              - test\n",
+                                  "            needs: [lint, test]\n")
+        self.assertEqual(self.r15(wf)[1], [])
+        wf2 = self.GATE_WF.replace("needs: [ci-gate]", "needs: ci-gate")
+        self.assertEqual(self.r15(wf2)[1], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

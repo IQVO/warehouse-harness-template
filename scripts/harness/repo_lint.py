@@ -69,6 +69,11 @@ Checks
                       (gap 2026-12: ~46 Go services had no property-based or fuzz test at all; only the GS1 scan
                       parser had one. Schemathesis covers the REST contract, not the domain, projectors or decoders)
 
+  R15 ci-gate         (opt-in: only a workflow that defines a `ci-gate` job) the gate `needs` every job that is not a
+                      publish job (an `if:` naming refs/heads/main), and every publish job waits for it, directly or
+                      through another publish job. A new sensor left out of the gate would be red while the image
+                      still publishes.
+
 Usage: repo_lint.py [--root .] [--stale-owners claudioed,other]   exit 0 clean, 1 findings.
 Suppress one line with the text `repo-lint: ignore` on it (use sparingly, say why).
 """
@@ -991,6 +996,54 @@ FUZZ_RX = re.compile(r"^func\s+Fuzz[A-Za-z0-9_]*\s*\(\s*\w+\s+\*testing\.F\s*\)"
 RAPID_RX = re.compile(r"\brapid\.(?:Check|MakeCheck)\s*\(|\.Repeat\s*\(\s*map\[string\]func\(\*rapid\.T\)")
 
 
+
+def _job_needs(buf):
+    """The `needs:` of one job body (inline list, single name or block list)."""
+    for i, l in enumerate(buf):
+        m = re.match(r"^    needs:\s*(.*)$", l)
+        if not m:
+            continue
+        inline = m.group(1).strip()
+        if inline.startswith("["):
+            return [n.strip().strip("\"'") for n in inline.strip("[]").split(",") if n.strip()]
+        if inline:
+            return [inline.strip("\"'")]
+        names = []
+        for l2 in buf[i + 1:]:
+            mm = re.match(r"^      - (\S+)", l2)
+            if not mm:
+                break
+            names.append(mm.group(1).strip("\"'"))
+        return names
+    return []
+
+
+def check_ci_gate(root, path):
+    """R15: a workflow that defines `ci-gate` keeps it honest. The gate must `needs` every job that is not a
+    publish job (an `if:` naming refs/heads/main), and every publish job must sit behind it, directly or through
+    another publish job. Opt-in: a workflow without a `ci-gate` job is not checked."""
+    jobs = split_jobs(read(path))
+    if "ci-gate" not in jobs:
+        return
+    rp = rel(root, path)
+    publish = {j for j, (_, buf) in jobs.items() if any(re.match(r"^    if:.*refs/heads/main", l) for l in buf)}
+    gate_first, gate_buf = jobs["ci-gate"]
+    gate_needs = set(_job_needs(gate_buf))
+    missing = sorted(j for j in jobs if j != "ci-gate" and j not in publish and j not in gate_needs)
+    if missing:
+        err("R15", rp, gate_first, f"`ci-gate` does not need {', '.join('`' + j + '`' for j in missing)}",
+            "a job outside the gate can be red while the publish jobs (which wait on the gate alone) still run, "
+            "and the gate is the one check a protected branch requires",
+            f"add {', '.join(missing)} to the `needs:` of `ci-gate`, or give the job an `if:` on refs/heads/main "
+            "when it is a publish step")
+    for j in sorted(publish):
+        first, buf = jobs[j]
+        if not ({"ci-gate"} | (publish - {j})) & set(_job_needs(buf)):
+            err("R15", rp, first, f"publish job `{j}` does not wait for `ci-gate`",
+                "it would publish an image while a sensor is red",
+                f"`needs: [ci-gate]` on `{j}` (or on the publish job it follows)")
+
+
 def go_test_files(root):
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in (".git", "node_modules", "vendor", ".claude", "web")]
@@ -1108,6 +1161,7 @@ def main():
     check_pbt_fuzz(root)
     for w in workflow_sources(root):
         check_pins(root, w)
+        check_ci_gate(root, w)
     for e in errors:
         print(e)
     print(f"repo-lint: {len(errors)} error(s)")

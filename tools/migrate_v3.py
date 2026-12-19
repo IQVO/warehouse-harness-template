@@ -47,6 +47,8 @@ MANAGED = [
     "scripts/harness/repo_lint.py",       # config sensors: workflow paths, needs, dependabot, owner drift, placeholders,
                                           # docs built on PRs, chart tests run in CI, chart ConfigMaps mounted
     "scripts/harness/test_repo_lint.py",
+    "scripts/harness/pinned_consumers.py",       # spec-breaking job: names the repos that pin this repo's specs
+    "scripts/harness/test_pinned_consumers.py",
     ".claude/settings.json",
     ".codex/hooks.json",
     ".opencode/plugins/harness.ts",
@@ -472,6 +474,13 @@ class Migrator:
                 self.say(f"ci.yml: + harness:red issue steps in `{jobname}`")
         if changed:
             self.write(rel, "\n".join(lines) + "\n")
+        sched_wf = ".github/workflows/scheduled.yml"
+        if os.path.isfile(self.p(sched_wf)):
+            wl = self.read(sched_wf).splitlines()
+            added = [j for j in ("mutation", "drift") if self._add_red_steps(wl, j)]
+            if added:
+                self.say(f"scheduled.yml: + harness:red issue steps in {', '.join('`' + j + '`' for j in added)}")
+                self.write(sched_wf, "\n".join(wl) + "\n")
         for spec in self.sched:
             wf, job = spec.split(":", 1)
             wrel = f".github/workflows/{wf}"
