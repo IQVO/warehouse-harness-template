@@ -100,7 +100,7 @@ CATEGORY_BEHAVIOUR = "behaviour"
 class ManifestItem:
     name: str
     category: str
-    # kind: "ci_job" checks .github/workflows/ci.yml for a top-level job
+    # kind: "ci_job" checks .github/workflows/ci.yml and scheduled.yml for a top-level job
     # key; "file" checks a file exists (git ls-tree; a symlink counts);
     # "file_glob" checks at least one file matches a prefix; "guide_symlink"
     # checks AGENTS.md is a symlink to CLAUDE.md or CLAUDE.md to AGENTS.md;
@@ -182,25 +182,26 @@ def gremlins_thresholds_plain(content: str) -> bool:
 
 
 def repo_ci_jobs(repo: Path, ref: str = "origin/develop") -> set[str]:
-    """Top-level job keys under `jobs:` in .github/workflows/ci.yml."""
-    content = run(["git", "-C", str(repo), "show", f"{ref}:.github/workflows/ci.yml"])
-    if not content:
-        return set()
+    """Top-level job keys under `jobs:` in ci.yml and in scheduled.yml (the weekly mutation and drift jobs live there)."""
     jobs: set[str] = set()
-    in_jobs = False
-    for line in content.splitlines():
-        if line.startswith("jobs:"):
-            in_jobs = True
+    for wf in ("ci.yml", "scheduled.yml"):
+        content = run(["git", "-C", str(repo), "show", f"{ref}:.github/workflows/{wf}"])
+        if not content:
             continue
-        if not in_jobs:
-            continue
-        if line and not line.startswith(" ") and not line.startswith("#"):
-            break  # left the jobs: block
-        # a job key is exactly 2-space indented, ends with ':'
-        if line.startswith("  ") and not line.startswith("    ") and line.rstrip().endswith(":"):
-            key = line.strip().rstrip(":")
-            if key:
-                jobs.add(key)
+        in_jobs = False
+        for line in content.splitlines():
+            if line.startswith("jobs:"):
+                in_jobs = True
+                continue
+            if not in_jobs:
+                continue
+            if line and not line.startswith(" ") and not line.startswith("#"):
+                break  # left the jobs: block
+            # a job key is exactly 2-space indented, ends with ':'
+            if line.startswith("  ") and not line.startswith("    ") and line.rstrip().endswith(":"):
+                key = line.strip().rstrip(":")
+                if key:
+                    jobs.add(key)
     return jobs
 
 

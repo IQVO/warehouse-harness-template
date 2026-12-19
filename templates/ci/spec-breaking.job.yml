@@ -45,40 +45,7 @@
           GH_TOKEN: ${{ github.token }}
           PRODUCER: ${{ github.repository }}
         run: |
-          python3 - <<'PY'
-          import concurrent.futures, json, os, re, subprocess
-          producer = os.environ["PRODUCER"]
-          org = producer.split("/")[0]
-          def gh(*args):
-              return subprocess.run(["gh", "api", *args], capture_output=True, text=True, timeout=60)
-          def pins(repo):
-              out = gh("-H", "Accept: application/vnd.github.raw", f"repos/{org}/{repo}/contents/contracts/pinned.json?ref=develop")
-              if out.returncode != 0:
-                  return repo, []
-              try:
-                  return repo, [p for p in json.loads(out.stdout).get("pins", []) if p.get("repo") == producer]
-              except (ValueError, AttributeError):
-                  return repo, []
-          rest, events = set(), set()
-          try:
-              listing = gh("--paginate", f"orgs/{org}/repos?per_page=100", "--jq", ".[] | select(.archived | not) | .name")
-              if listing.returncode != 0:
-                  raise RuntimeError(listing.stderr.strip() or "repo listing failed")
-              with concurrent.futures.ThreadPoolExecutor(8) as pool:
-                  for repo, found in pool.map(pins, listing.stdout.split()):
-                      for pin in found:
-                          base = os.path.basename(str(pin.get("path", "")))
-                          if re.fullmatch(r"[A-Za-z0-9._-]+", repo) and base.startswith("openapi"):
-                              rest.add(repo)
-                          elif re.fullmatch(r"[A-Za-z0-9._-]+", repo) and base.startswith("asyncapi"):
-                              events.add(repo)
-          except Exception as exc:  # the lookup is advice, never a gate
-              print(f"::notice::consumer lookup unavailable ({exc}); the gate still runs with a generic message")
-              rest, events = set(), set()
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"rest={','.join(sorted(rest))}\nevents={','.join(sorted(events))}\n")
-          print("REST pinners:", sorted(rest), "| event pinners:", sorted(events))
-          PY
+          python3 scripts/harness/pinned_consumers.py
       - name: Install oasdiff v1.38.0 (sha256-pinned release tarball)
         if: steps.apis.outputs.openapi == 'true'
         env:

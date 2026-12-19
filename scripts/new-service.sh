@@ -177,6 +177,12 @@ if [[ -f .github/workflows/fuzz-nightly.yml.template ]]; then
   echo "  activated .github/workflows/fuzz-nightly.yml (was fuzz-nightly.yml.template)"
 fi
 
+# scheduled.yml (weekly mutation + drift, kept out of ci.yml) ships as a .template for the same reason.
+if [[ -f .github/workflows/scheduled.yml.template ]]; then
+  mv .github/workflows/scheduled.yml.template .github/workflows/scheduled.yml
+  echo "  activated .github/workflows/scheduled.yml (was scheduled.yml.template)"
+fi
+
 # selftest.yml is the TEMPLATE's own gate (hook, harness and scaffold self-tests). A service that
 # keeps it runs template-only jobs and trips repo_lint R5 on its {{PLACEHOLDERS}} comment
 # (inbound-receiving, product-master and slotting-optimization inherited it), so drop it here.

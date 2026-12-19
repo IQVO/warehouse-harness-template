@@ -44,7 +44,7 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `arch-test` (arch-go fitness) | architecture fitness | computational | pre-push, PR | yes | seconds |
 | `integration` (testcontainers) | behaviour | computational | PR | yes | minutes |
 | `mutation-fast` (gremlins, one aggregate) | maintainability | computational | PR | yes | ~1 min |
-| `mutation` (gremlins, full domain) | maintainability | computational | weekly schedule | no (advisory report) | tens of minutes |
+| `mutation` (gremlins, full domain; `scheduled.yml`) | maintainability | computational | weekly schedule | no (opens the `harness:red` issue) | tens of minutes |
 | `prop-fuzz` (rapid properties at 1000 checks + every `Fuzz*` for 10s) | behaviour | computational | PR | yes | ~1-3 min |
 | `fuzz-nightly` (every `Fuzz*` for 5 min) | behaviour | computational | daily schedule | no (opens the `harness:red` issue) | up to 2 h |
 | `vuln` (govulncheck) | maintainability | computational | PR | yes | seconds |
@@ -57,7 +57,8 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `trivy-scan` | maintainability | computational | PR (targeting main) | yes (CRITICAL/HIGH w/ fix) | minutes |
 | `CodeQL` | maintainability | computational | PR, schedule | yes (conversation-resolution) | minutes |
 | `Scorecard` | maintainability | computational | schedule | no | minutes |
-| `drift` (deadcode, `go mod tidy -diff`, knip, coverage-quality) | maintainability | computational | weekly schedule | **no — advisory** | minutes |
+| `drift` (deadcode, `go mod tidy -diff`, knip, coverage-quality; `scheduled.yml`) | maintainability | computational | weekly schedule | **no — advisory** | minutes |
+| `ci-gate` (one verdict over every blocking job; the publish jobs wait on it alone; `repo_lint` R15 keeps it complete; `python3 tools/migrate_ci_gate.py --repo <svc>` brings an existing service to this shape) | architecture fitness | computational | PR, push | yes (the check a protected branch requires, next to the per-job checks) | seconds |
 | `/code-review`, `/architecture-review`, `/domain-review` | architecture fitness / behaviour | **inferential** | invoked by hand (local-only, per user decision 2026-09-13) | no | LLM cost per invocation |
 
 **New sensors default to advisory for ~2 weeks, then auto-promote to
@@ -442,7 +443,7 @@ outside the Makefile (a workflow `run:` line passing `-coverpkg` itself) or a Ma
 runs (directly or through a target that has `coverage` as a prerequisite; in this repository `ci.yml.template` counts
 as a workflow), **R12** harness files: `CLAUDE.md` and `AGENTS.md` both exist and one is a symlink to the other (two
 regular files drift), `INCIDENTS.md` and `HARNESS.md` exist, and the real guide carries a `harness-template: v<N>`
-marker; in this template repository it checks the template's own files plus `CLAUDE.md.template`; **R14** (always on) a service with no property/fuzz tests (Go: native `Fuzz*` + `pgregory.net/rapid`; vitest app: `fast-check` + a `*.prop.test.ts(x)`; Python: Hypothesis `tests/test_properties.py`), no `prop-fuzz` job in `ci.yml`, or no `fuzz-nightly.yml`. `# repo-lint: ignore` suppresses one line
+marker; in this template repository it checks the template's own files plus `CLAUDE.md.template`; **R14** (always on) a service with no property/fuzz tests (Go: native `Fuzz*` + `pgregory.net/rapid`; vitest app: `fast-check` + a `*.prop.test.ts(x)`; Python: Hypothesis `tests/test_properties.py`), no `prop-fuzz` job in `ci.yml`, or no `fuzz-nightly.yml`. **R15** (opt-in: a workflow that defines a `ci-gate` job) the gate `needs` every job that is not a publish job and every publish job waits for it. `# repo-lint: ignore` suppresses one line
 (say why; for R9 put it in the first lines of the test, for R10 on the ConfigMap's `kind:` line). Tests:
 `scripts/harness/test_repo_lint.py`; the cases named `incident` are the real incidents and must keep failing the lint.
 `ci.yml.template` ships the matching `chart-tests` job (every chart test, PyYAML installed hash-pinned from
