@@ -1,6 +1,12 @@
-# Property-based and fuzz tests
+# Model-based, property-based, fuzz and mutation tests
 
-> Fleet rule: `.claude/rules/fleet/property-and-fuzz-testing.md`. Run: `make prop`, `make fuzz-smoke`.
+> Fleet rule: `.claude/rules/fleet/property-and-fuzz-testing.md`. Run: `make prop`, `make fuzz-smoke`, `make mutation`.
+
+## Model-based coverage
+
+| Package | Class (A-E) | Test | Model | Illegal commands | Coverage assertion |
+|---|---|---|---|---|---|
+| `internal/domain/...` | A aggregate | `TestPropXxxMatchesModel` | what the model tracks | which ones | actions + states asserted |
 
 ## Fuzz targets (Go native fuzzing)
 
