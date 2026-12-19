@@ -69,6 +69,8 @@ jobs:
         run: python3 tools/test_agents_colocation_template.py
       - name: System assets builder (resolver bites, folder replace, containers from the rendered fixture chart, skill + CLAUDE.md block pinned), PyYAML and helm from the steps above
         run: python3 tools/test_system_assets.py
+      - name: Sharded fuzz nightly (fuzz_split guard bites, fuzz-smoke --list / FUZZ_TARGETS_FILE, workflow template shape)
+        run: python3 tools/test_fuzz_split.py
       - name: Python scripts compile
         run: python3 -m py_compile scripts/harness/*.py scripts/*.py tools/*.py tools/system-assets/*.py
       - name: Managed Go fitness tests build and pass

@@ -46,7 +46,7 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `mutation-fast` (gremlins, one aggregate) | maintainability | computational | PR | yes | ~1 min |
 | `mutation` (gremlins, full domain; `scheduled.yml`) | maintainability | computational | weekly schedule | no (opens the `harness:red` issue) | tens of minutes |
 | `prop-fuzz` (rapid properties at 1000 checks + every `Fuzz*` for 10s) | behaviour | computational | PR | yes | ~1-3 min |
-| `fuzz-nightly` (every `Fuzz*` for 5 min) | behaviour | computational | daily schedule | no (opens the `harness:red` issue) | up to 2 h |
+| `fuzz-nightly` (every `Fuzz*` for 5 min, sharded: at most 6 targets per matrix job) | behaviour | computational | daily schedule | no (one `report` job opens the `harness:red` issue) | ~40 min per shard |
 | `vuln` (govulncheck) | maintainability | computational | PR | yes | seconds |
 | `api-lint` (Spectral) | maintainability | computational | PR | yes | seconds |
 | `docs-api-drift` | maintainability | computational | PR | yes | seconds |
