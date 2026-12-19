@@ -119,6 +119,10 @@ The structure follows Hebert's description: a model, commands, preconditions and
 - `repo_lint` R14 (always on) fails a repo with no property/fuzz tests, no `prop-fuzz` job or no `fuzz-nightly.yml`.
 - `fuzz-nightly.yml`: each fuzz target runs for 5 minutes, and properties run at 50k fast-check runs or 10k
   Hypothesis examples. A crash uploads its artifact and opens the `harness:red` issue. It never blocks a PR.
+  Go nightlies are sharded: a `plan` job lists the targets (`scripts/fuzz-smoke.sh --list`) and
+  `scripts/fuzz_split.py` cuts them into shards of at most 6 (it fails if a target is left out), one
+  matrix job per shard keeps the 5 minutes per target, and one `report` job opens the `harness:red` issue
+  if any shard failed or timed out. Never shorten FUZZTIME to make a nightly fit; add a shard.
 
 ## 6. Rules that still hold
 

@@ -29,4 +29,6 @@ go vet "./$ce/"
 go test "./$ce/" -count=1
 bash scripts/prop.sh 200
 bash scripts/fuzz-smoke.sh 3s
-echo "ok: a Kafka-capable scaffold's cloudevents helper passes vet, tests, make prop and make fuzz-smoke"
+# The nightly's plan job: list the targets and split them into shards (fuzz_split.py fails on a dropped target).
+bash scripts/fuzz-smoke.sh --list | python3 scripts/fuzz_split.py >/dev/null
+echo "ok: a Kafka-capable scaffold's cloudevents helper passes vet, tests, make prop, make fuzz-smoke and the nightly split"
