@@ -208,6 +208,8 @@ class Workflow(unittest.TestCase):
 
     def test_five_minutes_per_target_and_shard_budget(self):
         self.assertIn("FUZZTIME: ${{ github.event.inputs.fuzztime || '5m' }}", self.jobs["fuzz"])
+        # the nightly never shrinks the per-target time to fit (fuzz-smoke.sh's FUZZ_BUDGET is for ad-hoc runs)
+        self.assertNotIn("FUZZ_BUDGET", self.wf)
         per = int(re.search(r"--max-per-shard (\d+)", self.jobs["plan"]).group(1))
         timeout = int(re.search(r"timeout-minutes: (\d+)", self.jobs["fuzz"]).group(1))
         # per targets x 5m plus ~1m build each must stay under 75% of the shard timeout

@@ -117,12 +117,13 @@ The structure follows Hebert's description: a model, commands, preconditions and
   `make fuzz-smoke`; TS runs `FC_RUNS=2000 npm run test:prop`; Python runs Hypothesis with the `ci` profile.
 - `mutation-fast` / `mutation` as described in section 4.
 - `repo_lint` R14 (always on) fails a repo with no property/fuzz tests, no `prop-fuzz` job or no `fuzz-nightly.yml`.
-- `fuzz-nightly.yml`: each fuzz target runs for 5 minutes, and properties run at 50k fast-check runs or 10k
+- `fuzz-nightly.yml`: each fuzz target runs for the full 5 minutes, and properties run at 50k fast-check runs or 10k
   Hypothesis examples. A crash uploads its artifact and opens the `harness:red` issue. It never blocks a PR.
-  Go nightlies are sharded: a `plan` job lists the targets (`scripts/fuzz-smoke.sh --list`) and
-  `scripts/fuzz_split.py` cuts them into shards of at most 6 (it fails if a target is left out), one
-  matrix job per shard keeps the 5 minutes per target, and one `report` job opens the `harness:red` issue
-  if any shard failed or timed out. Never shorten FUZZTIME to make a nightly fit; add a shard.
+  Go nightlies are sharded so targets x 5m never meets the job timeout: a `plan` job lists the targets
+  (`scripts/fuzz-smoke.sh --list`) and `scripts/fuzz_split.py` cuts them into shards of at most 6 (it fails if a
+  target is left out), one matrix job per shard runs its slice, and one `report` job opens the `harness:red` issue
+  if any shard failed or timed out. Never shrink FUZZTIME (or set `FUZZ_BUDGET`) to make a nightly fit; add a shard.
+  `FUZZ_BUDGET` in `fuzz-smoke.sh` is for local or ad-hoc runs that must end by a deadline.
 
 ## 6. Rules that still hold
 
