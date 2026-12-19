@@ -25,6 +25,8 @@ jobs:
         run: python3 scripts/harness/test_hook.py
       - name: diff_guard tests (changed assertion or lowered gate without `changed because:` is red; pure additions stay green; the Stop hook runs it)
         run: python3 scripts/harness/test_diff_guard.py
+      - name: risk_tier tests (each tier rule, the sync downgrade, the numstat parser and the CLI in a real repo; ADR 0002 decision 1)
+        run: python3 scripts/harness/test_risk_tier.py
       - name: Config sensors (repo_lint) tests, plus repo_lint on the template itself (template mode, incl. R12, and R13 reads ci.yml.template)
         run: |
           python3 scripts/harness/test_repo_lint.py

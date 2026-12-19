@@ -394,6 +394,7 @@ v3 makes the guides LOAD and puts sensors INSIDE the agent loop, for Claude Code
 | Path-scoped rules | `.claude/rules/*.md` with `paths:`; CLAUDE.md carries a generated pointer table for runtimes without scoping | tokens only when matching files are touched | on edit |
 | Guard + feedback hooks | `scripts/harness/hook.py` (`pre` / `post` / `stop`) + adapters `.claude/settings.json`, `.codex/hooks.json`, `.opencode/plugins/harness.ts` | ms to seconds | every tool call; end of turn |
 | Test-edit and gate-weakening guard | `scripts/harness/diff_guard.py` (run by `hook.py stop`; `--stats` prints tests added, assertions changed, gate weakenings for a PR evidence packet) + `test_diff_guard.py` | ms | end of turn |
+| PR risk tier (ADR 0002 decision 1; built, NOT yet fleet-managed) | `scripts/harness/risk_tier.py` (`--base`, `--template DIR`, `--breaking`, `--dependabot-minor`, `--json`, `--stdin`) + `test_risk_tier.py`; optional per-repo `.github/risk-tiers.yml` adds `high:`/`low:`/`generated:` globs | CPU, ms | PR (advisory first) |
 | Fast gate | `make check-fast` (fmt-check, vet, arch-test, tests of changed packages) | seconds | Stop hook, before "done" |
 | Guide freshness | `scripts/harness/guide_lint.py` / `make guide-lint` (CI job `guide-lint`) | CPU, ms | PR |
 | Red-sensor loop | `scripts/harness/red_issue.py` steps in scheduled jobs -> `harness:red` issue | none | weekly |
