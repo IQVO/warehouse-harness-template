@@ -93,3 +93,30 @@ jobs:
           cmp INCIDENTS.md "$t/INCIDENTS.md"   # the fleet incident log is template-managed (byte-identical)
           python3 tools/migrate_v4.py --repo "$t" --template "$PWD" --dry-run | tee "$t/second-v4.log"
           if grep -q 'INCIDENTS.md' "$t/second-v4.log"; then echo "migrate_v4 is not idempotent on INCIDENTS.md"; exit 1; fi
+
+  # Property-based and fuzz tests of the template's own Go (fleet rule property-and-fuzz-testing): the
+  # rapid + native fuzz tests of the GS1 package live in tools/gs1pbt (the gs1 directory is byte-identical
+  # in every service and digest-pinned, so nothing can be added inside it), and a Kafka-capable scaffold's
+  # CloudEvents helper ships its own FuzzDecode / FuzzNewDecodeRoundTrip / rapid property. The scaffold's
+  # prop-fuzz job and fuzz-nightly.yml are the .template files that new-service.sh activates.
+  prop-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Property tests (make prop)
+        run: make prop
+      - name: Fuzz smoke (make fuzz-smoke)
+        run: make fuzz-smoke
+      - name: A Kafka-capable scaffold's CloudEvents helper ships green property and fuzz tests
+        run: bash tools/test_cloudevents_pbt.sh
+      - name: Upload crashing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: fuzz-crashers
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
