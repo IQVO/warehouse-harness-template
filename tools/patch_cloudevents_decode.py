@@ -26,34 +26,36 @@ func unmarshalEnvelope(value []byte, e *ce.Event) error {
 		return err
 	}
 	var retry ce.Event
-	if json.Unmarshal(rest, &retry) != nil {
-		return err
-	}
-	if !bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		raw := []byte(data)
-		if isBase64 {
-			var s string
-			if json.Unmarshal(data, &s) != nil {
-				return err
-			}
-			var derr error
-			if raw, derr = base64.StdEncoding.DecodeString(s); derr != nil {
-				return err
-			}
-		}
-		contentType := retry.DataContentType()
-		if contentType == "" {
-			contentType = ce.ApplicationJSON
-		}
-		if retry.SetData(contentType, raw) != nil {
-			return err
-		}
-	}
-	if retry.Validate() != nil {
+	if json.Unmarshal(rest, &retry) != nil || attachData(&retry, data, isBase64) != nil || retry.Validate() != nil {
 		return err
 	}
 	*e = retry
 	return nil
+}
+
+// attachData sets the event's data to the raw bytes it had on the wire (base64 decoded for `data_base64`). A JSON
+// `null` means no data, as in the SDK.
+func attachData(e *ce.Event, data json.RawMessage, isBase64 bool) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil
+	}
+	raw := []byte(data)
+	if isBase64 {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		decoded, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			return err
+		}
+		raw = decoded
+	}
+	contentType := e.DataContentType()
+	if contentType == "" {
+		contentType = ce.ApplicationJSON
+	}
+	return e.SetData(contentType, raw)
 }
 
 // splitData returns the JSON object without its `data` / `data_base64` member, and that member's raw bytes. No
