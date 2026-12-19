@@ -147,6 +147,20 @@ class Migrate(unittest.TestCase):
         self.assertIn("drift", ids(new))
         self.assertTrue(any("drift" in n and "stays" in n for n in notes))
 
+    def test_a_pr_only_mutation_job_stays_in_ci_and_joins_the_gate(self):
+        # warehouse-console: its StrykerJS PR gate is named `mutation`; moved to scheduled.yml (no pull_request
+        # trigger) it was skipped on every run and no PR was mutation-gated.
+        pr_if = "    if: github.event_name == 'pull_request'"
+        text = CI.replace("  mutation:\n    runs-on: ubuntu-latest\n" + m.SCHEDULE_IF + "\n",
+                          "  mutation:\n    runs-on: ubuntu-latest\n" + pr_if + "\n")
+        self.assertNotEqual(text, CI)
+        new, sched, notes = m.migrate(text)
+        self.assertIn("mutation", ids(new))
+        self.assertIn("mutation", m.needs_of(dict(m.split(new)[1])["ci-gate"])[2])
+        self.assertNotIn("  mutation:", sched or "")
+        self.assertIn("  drift:", sched)
+        self.assertTrue(any("mutation" in n and "PR-only" in n for n in notes))
+
     def test_no_scheduled_split(self):
         new, sched, _ = m.migrate(CI, scheduled_split=False)
         self.assertIn("mutation", ids(new))
