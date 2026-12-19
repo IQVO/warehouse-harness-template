@@ -25,7 +25,7 @@
 # CloudEvents (fleet-mandatory, see .claude/rules/integration-events.md):
 # when <event-subdomain> and <event-context> are given, the service is
 # Kafka-capable and the script generates
-# internal/adapters/kafka/cloudevents/{cloudevents.go,cloudevents_test.go}
+# internal/adapters/kafka/cloudevents/{cloudevents.go,cloudevents_test.go,cloudevents_order_test.go}
 # from templates/cloudevents/*.tmpl -- the ONLY envelope helper a Kafka
 # publisher/consumer may use. Two namespaces exist:
 #   warehouse      (default): type com.warehouse.<subdomain>.<context>...,
@@ -220,7 +220,7 @@ if [[ -n "${EVENT_SUBDOMAIN}" ]]; then
   if [[ "${EVENT_NAMESPACE}" == "warehouse" ]]; then
     namespace_sed=(-e "/{{NAMESPACE_SUMMARY}}/d")
   fi
-  for f in cloudevents.go cloudevents_test.go; do
+  for f in cloudevents.go cloudevents_test.go cloudevents_order_test.go; do
     sed \
       -e "s|{{SERVICE_REPO}}|${SERVICE_REPO}|g" \
       -e "s|{{EVENT_NAMESPACE}}|${EVENT_NAMESPACE}|g" \
