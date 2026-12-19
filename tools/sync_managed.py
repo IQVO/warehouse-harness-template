@@ -65,8 +65,13 @@ def main() -> int:
         return 0
     sha = sh(["gh", "api", f"repos/{a.org}/{a.repo}/git/ref/heads/develop", "-q", ".object.sha"]).stdout.strip()
     r = sh(["gh", "api", f"repos/{a.org}/{a.repo}/git/refs", "-f", f"ref=refs/heads/{BRANCH}", "-f", f"sha={sha}"])
-    if r.returncode and "already exists" not in r.stderr:
-        print(f"NOT PUSHED: cannot create {BRANCH}: {r.stderr.strip()[:160]}")
+    if r.returncode and "already exists" in r.stderr:
+        # A merged earlier sync leaves the branch behind (no open PR, or we would have stopped above). Stacking new
+        # commits on that old tip makes the PR conflict with develop (INCIDENTS.md, ci.yml...): restart it at develop.
+        r = sh(["gh", "api", "-X", "PATCH", f"repos/{a.org}/{a.repo}/git/refs/heads/{BRANCH}",
+                "-f", f"sha={sha}", "-F", "force=true"])
+    if r.returncode:
+        print(f"NOT PUSHED: cannot create or reset {BRANCH}: {r.stderr.strip()[:160]}")
         return 1
     for rel in drift:
         content = (HERE.parent / rel).read_bytes()
