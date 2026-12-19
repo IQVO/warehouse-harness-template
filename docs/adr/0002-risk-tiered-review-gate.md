@@ -2,9 +2,15 @@
 
 ## Status
 
-Proposed, 2026-12-17. Nothing here changes CI until the owner accepts it. Decisions 3 and 4 reverse two earlier
-owner decisions: review stays local-only (HARNESS.md, 2026-09-13), and the AI Review workflow is removed (ADR 0001
-decision 4, 2026-12-05). They need the owner's explicit go. The rest can ship on its own.
+Accepted (2026-12-18, by the owner), in two parts. Proposed 2026-12-17.
+
+- **Decisions 1, 2 and 5** are accepted to build: they cost CPU only and ship through the normal template sync.
+- **Decisions 3 and 4** reverse two earlier owner decisions (review stays local-only, HARNESS.md, 2026-09-13; the AI Review
+  workflow is removed, ADR 0001 decision 4, 2026-12-05). The owner approved the ADR, but they cannot start without inputs
+  only the owner can supply: a spend cap for the AI reviewer (decision 3) and a GitHub App in the IQVO org with every agent
+  runtime switched to its installation token (decision 4). Until then they stay unbuilt.
+
+Implementation state: see the end of this file.
 
 ## Context
 
@@ -117,3 +123,17 @@ We measured the fleet on 2026-12-17:
   still go around it outside a hooked session.
 - The 2026-09-28 open gap (a producer tightening a contract shows up only in the weekly e2e run) is not closed here.
   ADR 0001 decision 3 (provider-side contract verification) remains its fix.
+
+## Implementation state (2026-12-18)
+
+- **Decision 1, the classifier: built.** `scripts/harness/risk_tier.py` computes the tier from the changed paths, the diff size,
+  `--breaking` and the sync downgrade (`--template DIR`), with `test_risk_tier.py` (23 tests; each rule shown red under mutation) in
+  `selftest` and `make harness-test`. **Not yet built:** the CI job that runs it in every repo and writes the `risk:*` label and job
+  summary, adding it to `V4_MANAGED`, and the advisory period. Those are the fleet rollout and need the owner's go (a new managed
+  sensor lands fleet-wide first, then the rule: CLAUDE.md "Adding or changing a sensor" step 5).
+- **Decision 2, the evidence packet: partly there.** `diff_guard.py --stats` already prints tests added, assertions changed and gate
+  weakenings. Not built: the PR template, the `hook.py stop` check that the packet is complete, and the `risk-tier` job that fails a
+  PR without it.
+- **Decision 3, the AI reviewer: not built.** Needs the owner's spend cap.
+- **Decision 4, the GitHub App and the human approval for high tier: not built.** Needs the App.
+- **Decision 5, review metrics on the weekly page: not built** (github-org-activity-page).
