@@ -12,6 +12,11 @@ What it changes in the workflow (everything else stays byte-identical):
                  it; the ones that had `needs:` on checks now need `[ci-gate]` instead, so a new sensor is
                  added to the gate once and the publish gate follows. A PR-only job skipped on a push
                  counts as passed. Re-running regenerates the job from the current job list.
+  1b. status     every job downstream of an `if: always()` gate gets an explicit status function:
+                 `if: ${{ !cancelled() && needs.<need>.result == 'success' && <its old condition> }}`. A bare
+                 `if:` carries GitHub's implicit success(), which is false when ANY ancestor was skipped, so the
+                 PR-only jobs the gate needs (skipped on a push) silently skipped docker-publish and release on
+                 every push to main (2026-12-20). `--guard-only` applies just this step to a workflow.
   2. scheduled   the `mutation` and `drift` jobs (when they carry no `needs:` and are not PR-only) move to
                  .github/workflows/scheduled.yml with the weekly cron and workflow_dispatch; ci.yml loses its
                  `schedule:` trigger and their `if: ... 'schedule'` guard. Needs a manual run to prove them.
@@ -187,6 +192,72 @@ def is_pr_only(block):
     return any(re.match(r"^    if:.*event_name\s*==\s*'pull_request'", ln) for ln in body_lines(block))
 
 
+STATUS_FN = re.compile(r"\b(?:always|cancelled|failure)\(\)")
+
+
+def if_of(block):
+    """-> (index in block, value) of the job-level `if:`, or None. A block scalar (`if: >-`) is a ShapeError."""
+    h = header_index(block)
+    for n in range(h + 1, len(block)):
+        m = re.match(r"^    if:\s*(.*)$", block[n])
+        if m:
+            v = m.group(1).strip()
+            if v[:1] in ("|", ">"):
+                raise ShapeError(f"multi-line job `if:` at `{block[h].strip()}` is not rewritten; fix it by hand")
+            return n, v
+    return None
+
+
+def downstream_of_always(jobs):
+    """Ids of the jobs that need, directly or transitively, a job whose `if:` is `always()`."""
+    gates = {jid for jid, b in jobs if (if_of(b) or (0, ""))[1] in ("always()", "${{ always() }}")}
+    down, grew = set(), True
+    while grew:
+        grew = False
+        for jid, b in jobs:
+            found = needs_of(b)
+            if jid not in down and found and set(found[2]) & (gates | down):
+                down.add(jid)
+                grew = True
+    return down
+
+
+def guard_status(block):
+    """Give one downstream job an explicit status function (see 1b). Idempotent; keeps its old condition."""
+    found = needs_of(block)
+    names = found[2] if found else []
+    checks = " && ".join(f"needs.{n}.result == 'success'" for n in names)
+    cur = if_of(block)
+    if cur and STATUS_FN.search(cur[1]):
+        return block
+    if cur is None:
+        h = header_index(block)
+        at = h + 1 + (found[1] if found else 0)
+        return block[:at] + [f"    if: ${{{{ !cancelled() && {checks} }}}}"] + block[at:]
+    n, expr = cur
+    m = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", expr)
+    expr = m.group(1) if m else expr
+    if "||" in expr:
+        expr = f"({expr})"
+    out = list(block)
+    out[n] = f"    if: ${{{{ !cancelled() && {checks} && {expr} }}}}"
+    return out
+
+
+def guard_jobs(jobs):
+    down = downstream_of_always(jobs)
+    for pair in jobs:
+        if pair[0] in down:
+            pair[1] = guard_status(pair[1])
+    return jobs
+
+
+def guard_text(text):
+    """Step 1b alone: every other byte of the workflow stays as it is."""
+    head, jobs, _ = split(text)
+    return join(head, guard_jobs(jobs))
+
+
 def gate_block(needs):
     return (GATE_COMMENT + ["  ci-gate:", "    runs-on: ubuntu-latest", "    timeout-minutes: 5", "    if: always()",
                             "    needs:"] + [f"      - {n}" for n in needs] + GATE_STEP + [""])
@@ -266,7 +337,7 @@ def migrate(text, ci_gate_exclude=(), scheduled_split=True, guide_blocking=True,
     gate = ["ci-gate", gate_block(gated)]
     at = next((n for n, (jid, _) in enumerate(jobs) if jid in publish), len(jobs))
     jobs.insert(at, gate)
-    new = join(head, jobs)
+    new = join(head, guard_jobs(jobs))
 
     sched = None
     if sched_jobs:
@@ -284,10 +355,25 @@ def main():
     ap.add_argument("--keep-guide-lint-advisory", action="store_true")
     ap.add_argument("--no-scheduled-split", action="store_true")
     ap.add_argument("--exclude", action="append", default=[])
+    ap.add_argument("--guard-only", action="store_true",
+                    help="only step 1b: explicit status functions on the jobs downstream of an always() gate")
     a = ap.parse_args()
     path = os.path.join(a.repo, a.workflow)
     spath = os.path.join(a.repo, a.scheduled)
     old = open(path).read()
+    if a.guard_only:
+        try:
+            new = guard_text(old)
+        except ShapeError as e:
+            print(f"migrate_ci_gate: {e}", file=sys.stderr)
+            return 3
+        if a.dry_run:
+            sys.stdout.writelines(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "ci.yml", "ci.yml"))
+            return 0
+        if new != old:
+            open(path, "w").write(new)
+        print("changed" if new != old else "already current")
+        return 0
     has_pinned = os.path.exists(os.path.join(a.repo, "scripts", "harness", "test_pinned_consumers.py"))
     try:
         new, sched, notes = migrate(old, a.exclude, not a.no_scheduled_split,

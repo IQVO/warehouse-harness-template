@@ -681,7 +681,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [ci-gate]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # `!cancelled()` + the explicit result: ci-gate needs PR-only jobs that are skipped on a push, and the
+    # implicit success() of a bare `if:` skips every job downstream of a skipped one, gate or not (repo_lint R16).
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: write   # GHCR push with the Actions token
@@ -747,7 +749,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [docker-publish]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.docker-publish.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: write
       packages: write

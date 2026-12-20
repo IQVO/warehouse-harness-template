@@ -166,6 +166,41 @@ class Migrate(unittest.TestCase):
         self.assertIn("mutation", ids(new))
         self.assertIsNone(sched)
 
+    def test_publish_jobs_get_an_explicit_status_function(self):
+        # 2026-12-20 (customer-returns v0.1.14): ci-gate needs PR-only jobs that are skipped on a push; a bare
+        # `if:` on docker-publish carries the implicit success(), which saw the skipped ancestor and skipped the
+        # publish, the release and the deploy on every push to main.
+        jobs = dict(m.split(self.new)[1])
+        main = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        self.assertIn(f"    if: ${{{{ !cancelled() && needs.ci-gate.result == 'success' && {main} }}}}",
+                      jobs["docker-publish"])
+        self.assertIn(f"    if: ${{{{ !cancelled() && needs.docker-publish.result == 'success' && {main} }}}}",
+                      jobs["release"])
+
+    def test_guard_text_touches_only_the_downstream_ifs(self):
+        before = self.new.replace(
+            "${{ !cancelled() && needs.ci-gate.result == 'success' && ", "").replace(
+            "${{ !cancelled() && needs.docker-publish.result == 'success' && ", "").replace(
+            "refs/heads/main' }}", "refs/heads/main'")
+        self.assertNotEqual(before, self.new)
+        self.assertEqual(m.guard_text(before), self.new)
+        self.assertEqual(m.guard_text(self.new), self.new)   # idempotent
+
+    def test_guard_keeps_an_or_condition_grouped_and_adds_a_missing_if(self):
+        jobs = [["ci-gate", ["  ci-gate:", "    if: always()", "    steps: []"]],
+                ["pub", ["  pub:", "    needs: [ci-gate]", "    if: github.ref == 'a' || github.ref == 'b'"]],
+                ["deploy", ["  deploy:", "    needs: [pub]", "    steps: []"]],
+                ["notify", ["  notify:", "    needs: [pub]", "    if: failure()"]]]
+        out = dict(m.guard_jobs(jobs))
+        self.assertEqual(out["pub"][2], "    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && "
+                                        "(github.ref == 'a' || github.ref == 'b') }}")
+        self.assertEqual(out["deploy"][2], "    if: ${{ !cancelled() && needs.pub.result == 'success' }}")
+        self.assertEqual(out["notify"][2], "    if: failure()")
+
+    def test_multi_line_if_is_a_shape_error(self):
+        with self.assertRaises(m.ShapeError):
+            m.guard_text("jobs:\n  g:\n    if: always()\n  p:\n    needs: [g]\n    if: >-\n      true\n")
+
     def test_no_jobs_is_a_shape_error(self):
         with self.assertRaises(m.ShapeError):
             m.migrate("name: CI\non: push\n")
@@ -185,6 +220,26 @@ class Cli(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(d, ".github", "workflows", "scheduled.yml")))
             second = run()
             self.assertIn("already current", second.stdout)
+
+    def test_guard_only_rewrites_just_the_status_functions(self):
+        new, _, _ = m.migrate(CI)
+        bare = new.replace("${{ !cancelled() && needs.ci-gate.result == 'success' && ", "").replace(
+            "${{ !cancelled() && needs.docker-publish.result == 'success' && ", "").replace(
+            "refs/heads/main' }}", "refs/heads/main'")
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".github", "workflows"))
+            path = os.path.join(d, ".github", "workflows", "ci.yml")
+            with open(path, "w") as f:
+                f.write(bare)
+            run = lambda: subprocess.run([sys.executable, os.path.join(HERE, "migrate_ci_gate.py"), "--repo", d,
+                                          "--guard-only"], capture_output=True, text=True)
+            first = run()
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertIn("changed", first.stdout)
+            with open(path) as f:
+                self.assertEqual(f.read(), new)
+            self.assertFalse(os.path.exists(os.path.join(d, ".github", "workflows", "scheduled.yml")))
+            self.assertIn("already current", run().stdout)
 
     def test_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
