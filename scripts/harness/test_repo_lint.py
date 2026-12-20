@@ -1116,13 +1116,13 @@ class RepoLint(unittest.TestCase):
           docker-publish:
             runs-on: x
             needs: [ci-gate]
-            if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+            if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
             steps:
               - run: true
           release:
             runs-on: x
             needs: [docker-publish]
-            if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+            if: ${{ !cancelled() && needs.docker-publish.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
             steps:
               - run: true
     """
@@ -1166,6 +1166,82 @@ class RepoLint(unittest.TestCase):
         self.assertEqual(self.r15(wf)[1], [])
         wf2 = self.GATE_WF.replace("needs: [ci-gate]", "needs: ci-gate")
         self.assertEqual(self.r15(wf2)[1], [])
+
+
+    # ---- R16: no skip cascade behind an always() gate ------------------------------------------------------
+    BARE_MAIN = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
+
+    def r16(self, wf):
+        code, out = lint(make({".github/workflows/ci.yml": wf}))
+        return code, [l for l in out.splitlines() if l.startswith("error [R16]")], out
+
+    def test_r16_explicit_status_functions_are_green(self):
+        code, found, out = self.r16(self.GATE_WF)
+        self.assertEqual((code, found), (0, []), out)
+
+    def test_r16_bare_if_behind_the_gate_is_red(self):
+        # incident 2026-12-20: the publish jobs were skipped on every push to main
+        wf = self.GATE_WF.replace(
+            "if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && "
+            "github.ref == 'refs/heads/main' }}", self.BARE_MAIN).replace(
+            "if: ${{ !cancelled() && needs.docker-publish.result == 'success' && github.event_name == 'push' && "
+            "github.ref == 'refs/heads/main' }}", self.BARE_MAIN)
+        code, found, out = self.r16(wf)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(len(found), 2, out)   # docker-publish AND release (the skip is transitive)
+        self.assertIn("`docker-publish` runs after the always() gate `ci-gate`", out)
+        self.assertIn("`release` runs after", out)
+        self.assertIn("WHY:", out)
+        self.assertIn("needs.ci-gate.result == 'success'", out)
+
+    def test_r16_success_function_is_not_a_fix(self):
+        wf = self.GATE_WF.replace("${{ !cancelled() && needs.docker-publish.result == 'success'", "${{ success()")
+        code, found, out = self.r16(wf)
+        self.assertEqual(len(found), 1, out)
+        self.assertIn("`release`", found[0])
+
+    def test_r16_no_if_at_all_is_red(self):
+        wf = self.GATE_WF.replace(
+            "            if: ${{ !cancelled() && needs.docker-publish.result == 'success' && github.event_name == "
+            "'push' && github.ref == 'refs/heads/main' }}\n", "")
+        code, found, out = self.r16(wf)
+        self.assertEqual(len(found), 1, out)
+        self.assertIn("no `if:`", found[0])
+
+    def test_r16_not_cancelled_without_the_result_check_is_red(self):
+        wf = self.GATE_WF.replace("!cancelled() && needs.ci-gate.result == 'success' && ", "!cancelled() && ")
+        code, found, out = self.r16(wf)
+        self.assertEqual(len(found), 1, out)
+        self.assertIn("without checking `needs.ci-gate.result`", found[0])
+
+    def test_r16_failure_notifier_and_block_scalar_if(self):
+        wf = self.GATE_WF + textwrap.indent(textwrap.dedent("""\
+              notify:
+                runs-on: x
+                needs: [release]
+                if: failure()
+                steps:
+                  - run: true
+              deploy:
+                runs-on: x
+                needs: [release]
+                if: >-
+                  !cancelled() &&
+                  needs.release.result == 'success'
+                steps:
+                  - run: true
+            """), " " * 10)
+        code, found, out = self.r16(wf)
+        self.assertEqual(found, [], out)
+        bare = wf.replace("            !cancelled() &&\n", "")   # the block scalar keeps only the result check
+        code, found, out = self.r16(bare)
+        self.assertEqual(len(found), 1, out)
+        self.assertIn("`deploy`", found[0])
+
+    def test_r16_without_an_always_gate_nothing_is_checked(self):
+        wf = "name: CI\non: push\njobs:\n  a:\n    runs-on: x\n  b:\n    needs: [a]\n    " + self.BARE_MAIN + "\n"
+        code, found, out = self.r16(wf)
+        self.assertEqual(found, [], out)
 
 
 if __name__ == "__main__":

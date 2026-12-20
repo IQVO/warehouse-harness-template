@@ -74,6 +74,14 @@ Checks
                       through another publish job. A new sensor left out of the gate would be red while the image
                       still publishes.
 
+  R16 skip-cascade    (always on) a job that needs, directly or transitively, a job whose `if:` is `always()` (the
+                      ci-gate) carries an explicit status function in its own `if:` (`!cancelled()`, `always()`,
+                      `failure()`), and with `!cancelled()`/`always()` it checks `needs.<each direct need>.result`.
+                      A missing or bare `if:` (or `success()`) is GitHub's implicit success(): false as soon as ANY
+                      ancestor was skipped, so the gate's PR-only needs skip the job on every push.
+                      (incident 2026-12-20: 47 repos never published an image, tag or release on a push to main;
+                      customer-returns v0.1.14's merge to main ran a green ci-gate and a skipped docker-publish)
+
 Usage: repo_lint.py [--root .] [--stale-owners claudioed,other]   exit 0 clean, 1 findings.
 Suppress one line with the text `repo-lint: ignore` on it (use sparingly, say why).
 """
@@ -1044,6 +1052,68 @@ def check_ci_gate(root, path):
                 f"`needs: [ci-gate]` on `{j}` (or on the publish job it follows)")
 
 
+STATUS_FN_RX = re.compile(r"\b(?:always|cancelled|failure)\(\)")
+RUNS_AFTER_RED_RX = re.compile(r"\balways\(\)|!\s*cancelled\(\)")
+
+
+def _job_if(buf):
+    """-> (offset in buf, `if:` text) of a job-level `if:` (block scalars joined), or (None, None)."""
+    for i, l in enumerate(buf):
+        m = re.match(r"^    if:\s*(.*)$", l)
+        if not m:
+            continue
+        v = m.group(1).strip()
+        if v[:1] in ("|", ">"):
+            parts = []
+            for l2 in buf[i + 1:]:
+                if not re.match(r"^      ", l2):
+                    break
+                parts.append(l2.strip())
+            v = " ".join(parts)
+        return i, v
+    return None, None
+
+
+def check_skip_cascade(root, path):
+    """R16: every job downstream of an `if: always()` job has an explicit status function that checks its needs."""
+    jobs = split_jobs(read(path))
+    gates = {j for j, (_, buf) in jobs.items()
+             if re.sub(r"^\$\{\{\s*(.*?)\s*\}\}$", r"\1", _job_if(buf)[1] or "") == "always()"}
+    if not gates:
+        return
+    down, grew = set(), True
+    while grew:
+        grew = False
+        for j, (_, buf) in jobs.items():
+            if j not in down and set(_job_needs(buf)) & (gates | down):
+                down.add(j)
+                grew = True
+    rp = rel(root, path)
+    for j in sorted(down):
+        first, buf = jobs[j]
+        off, cond = _job_if(buf)
+        line = first + off if off is not None else first - 1
+        if off is not None and "repo-lint: ignore" in buf[off]:
+            continue
+        needs = _job_needs(buf)
+        checks = " && ".join(f"needs.{n}.result == 'success'" for n in needs)
+        fix = (f"`if: ${{{{ !cancelled() && {checks} && <the existing condition> }}}}` on `{j}` "
+               "(python3 tools/migrate_ci_gate.py --guard-only --repo . in the template writes it)")
+        why = ("GitHub's implicit success() is false when ANY ancestor job was skipped, and the always() gate needs "
+               "jobs that are skipped by design (PR-only on a push), so this job is silently skipped")
+        if not cond or not STATUS_FN_RX.search(cond):
+            err("R16", rp, line, f"`{j}` runs after the always() gate `{'`, `'.join(sorted(gates))}` but its `if:` "
+                f"has no status function ({'no `if:`' if not cond else '`' + cond + '`'})", why, fix)
+            continue
+        if RUNS_AFTER_RED_RX.search(cond):
+            unchecked = [n for n in needs if not re.search(r"\bneeds\." + re.escape(n) + r"\.result\b", cond)]
+            if unchecked:
+                err("R16", rp, line, f"`{j}` uses always()/!cancelled() without checking "
+                    f"{', '.join('`needs.' + n + '.result`' for n in unchecked)}",
+                    "without the result check the job also runs when the gate (or the job it follows) failed, "
+                    "so a red sensor would still publish", fix)
+
+
 def go_test_files(root):
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in (".git", "node_modules", "vendor", ".claude", "web")]
@@ -1162,6 +1232,7 @@ def main():
     for w in workflow_sources(root):
         check_pins(root, w)
         check_ci_gate(root, w)
+        check_skip_cascade(root, w)
     for e in errors:
         print(e)
     print(f"repo-lint: {len(errors)} error(s)")
