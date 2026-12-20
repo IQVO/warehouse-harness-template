@@ -12,9 +12,12 @@ What it changes in the workflow (everything else stays byte-identical):
                  it; the ones that had `needs:` on checks now need `[ci-gate]` instead, so a new sensor is
                  added to the gate once and the publish gate follows. A PR-only job skipped on a push
                  counts as passed. Re-running regenerates the job from the current job list.
-  2. scheduled   the `mutation` and `drift` jobs (when they carry no `needs:`) move to
+  2. scheduled   the `mutation` and `drift` jobs (when they carry no `needs:` and are not PR-only) move to
                  .github/workflows/scheduled.yml with the weekly cron and workflow_dispatch; ci.yml loses its
                  `schedule:` trigger and their `if: ... 'schedule'` guard. Needs a manual run to prove them.
+                 A job whose `if:` names `pull_request` (a frontend's StrykerJS PR gate is also called
+                 `mutation`) is a merge sensor, not a weekly one: it stays in ci.yml and joins the gate, since
+                 scheduled.yml never triggers on pull_request and the job would be skipped on every run.
   3. guide-lint  `continue-on-error: true` is dropped (blocking) unless --keep-guide-lint-advisory; when the
                  repo has scripts/harness/test_pinned_consumers.py the job also runs it.
   4. comments    classification banner first, then the description, then the job.
@@ -180,6 +183,10 @@ def set_needs(block, names):
     return block[:at] + [line] + block[at:]
 
 
+def is_pr_only(block):
+    return any(re.match(r"^    if:.*event_name\s*==\s*'pull_request'", ln) for ln in body_lines(block))
+
+
 def gate_block(needs):
     return (GATE_COMMENT + ["  ci-gate:", "    runs-on: ubuntu-latest", "    timeout-minutes: 5", "    if: always()",
                             "    needs:"] + [f"      - {n}" for n in needs] + GATE_STEP + [""])
@@ -195,8 +202,11 @@ def migrate(text, ci_gate_exclude=(), scheduled_split=True, guide_blocking=True,
     if scheduled_split:
         kept = []
         for jid, blk in jobs:
-            moves = jid in SCHEDULED_IDS and needs_of(blk) is None
-            if jid in SCHEDULED_IDS and not moves:
+            pr_only = is_pr_only(blk)
+            moves = jid in SCHEDULED_IDS and needs_of(blk) is None and not pr_only
+            if jid in SCHEDULED_IDS and pr_only:
+                notes.append(f"`{jid}` is PR-only (a merge sensor) and stays in ci.yml")
+            elif jid in SCHEDULED_IDS and not moves:
                 notes.append(f"`{jid}` has needs: and stays in ci.yml")
             if moves:
                 sched_jobs.append([jid, [ln for ln in blk if ln != SCHEDULE_IF]])
