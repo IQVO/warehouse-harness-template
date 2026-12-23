@@ -1,0 +1,51 @@
+# .github/risk-tiers.yml: risk tiers for the `risk-tier` job (warehouse-harness-template ADR 0002).
+# Seeded once by migrate_v4.py, then this repo's own: tune the globs to what a mistake costs HERE. The job reads this file
+# from the BASE branch, so a PR cannot loosen its own tier. Editing it is itself high tier.
+# A high-tier file that is byte-identical to the template's copy counts as low (the template PR got the review once).
+high:
+  - ".github/workflows/**"
+  - "scripts/harness/**"
+  - ".claude/settings.json"
+  - ".codex/**"
+  - ".opencode/**"
+  - "lefthook.yml"
+  - ".golangci*"
+  - ".gremlins.yaml"
+  - "Makefile"
+  - "migrations/**"
+  - "**/migrations/**"
+  - "terraform/**"
+  - ".github/risk-tiers.yml"
+  - "internal/architecture/**"
+low:
+  - "**/*.md"
+  - "docs/**"
+  - ".claude/rules/**"
+  - ".claude/skills/**"
+  - ".claude/agents/**"
+  - ".claude/memory/**"
+  - "**/*_test.go"
+  - "features/**"
+  - "contracts/pinned*.json"
+  - "**/*.api.mdx"
+  - "system/**"
+  - "LICENSE"
+generated:
+  - "docs/docs/api/**"
+  - "docs/static/asyncapi/**"
+  - "**/*.pb.go"
+  - "**/*_gen.go"
+  - "**/zz_generated*"
+  - "**/go.sum"
+  - "**/package-lock.json"
+contracts:
+  - "apis/openapi*.yaml"
+  - "apis/asyncapi*.yaml"
+  - "apis/openapi/**"
+  - "apis/mcp/**"
+max_changed_lines: 1000
+approvers:
+  - claudioed
+# Flip to true once agents push as their own GitHub identity (docs/runbook-agent-identity.md) AND `risk-tier` is a required
+# status context: a high PR then needs an APPROVED review by an approver on its current head commit.
+enforce_approval: false

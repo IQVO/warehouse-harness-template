@@ -209,5 +209,60 @@ class PostAndStop(unittest.TestCase):
         self.assertEqual(p.stdout.strip(), "./pkg")
 
 
+class AgentApprovalGuard(unittest.TestCase):
+    """ADR 0002 decision 4: an agent never approves, never sets `human-approved`, never merges a risk:high PR."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.feat = make_repo("feature/x")
+        cls.bin = tempfile.mkdtemp(prefix="fake-gh-")
+        cls.high = os.path.join(cls.bin, "high")
+        os.makedirs(cls.high)
+        cls._fake(os.path.join(cls.high, "gh"), '{"labels":[{"name":"risk:high"},{"name":"x"}]}', 0)
+        cls.med = os.path.join(cls.bin, "med")
+        os.makedirs(cls.med)
+        cls._fake(os.path.join(cls.med, "gh"), '{"labels":[{"name":"risk:medium"}]}', 0)
+        cls.broken = os.path.join(cls.bin, "broken")
+        os.makedirs(cls.broken)
+        cls._fake(os.path.join(cls.broken, "gh"), "", 1)
+
+    @staticmethod
+    def _fake(path, out, code):
+        with open(path, "w") as fh:
+            fh.write(f"#!/bin/sh\necho '{out}'\nexit {code}\n")
+        os.chmod(path, 0o755)
+
+    def pre(self, cmd, bindir=None, env=None):
+        e = dict(env or {})
+        if bindir:
+            e["PATH"] = bindir + os.pathsep + os.environ["PATH"]
+        return run("pre", bash(cmd), self.feat, e)
+
+    def test_agent_never_approves(self):
+        for c in ("gh pr review 12 --approve", "gh pr review --approve -b ok", "gh pr review 12 -a",
+                  "gh api repos/IQVO/x/pulls/12/reviews -f event=APPROVE"):
+            code, err = self.pre(c)
+            self.assertEqual(code, 2, c)
+            self.assertIn("FIX:", err)
+        for c in ("gh pr review 12 --comment -b hi", "gh pr comment 12 -b hi", "gh pr view 12"):
+            self.assertEqual(self.pre(c)[0], 0, c)
+
+    def test_agent_never_sets_the_human_approved_label(self):
+        self.assertEqual(self.pre("gh pr edit 12 --add-label human-approved")[0], 2)
+        self.assertEqual(self.pre("git commit -m 'document the human-approved label'")[0], 0)
+        self.assertEqual(self.pre("grep -r human-approved docs")[0], 0)
+
+    def test_high_risk_merge_is_blocked_medium_is_not(self):
+        code, err = self.pre("gh pr merge 12 --squash --delete-branch", self.high)
+        self.assertEqual(code, 2)
+        self.assertIn("risk:high", err)
+        self.assertEqual(self.pre("gh pr merge 12 -R IQVO/x --squash", self.high)[0], 2)
+        self.assertEqual(self.pre("gh pr merge 12 --squash", self.med)[0], 0)
+
+    def test_owner_override_and_fail_open(self):
+        self.assertEqual(self.pre("gh pr merge 12 --squash", self.high, {"HARNESS_ALLOW_HIGH_MERGE": "1"})[0], 0)
+        self.assertEqual(self.pre("gh pr merge 12 --squash", self.broken)[0], 0)  # a broken guard must not brick the agent
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

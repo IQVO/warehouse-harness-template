@@ -2,21 +2,16 @@
 
 ## Status
 
-Accepted (2026-12-18, by the owner), in two parts. Proposed 2026-12-17.
-
-- **Decisions 1, 2 and 5** are accepted to build: they cost CPU only and ship through the normal template sync.
-- **Decisions 3 and 4** reverse two earlier owner decisions (review stays local-only, HARNESS.md, 2026-09-13; the AI Review
-  workflow is removed, ADR 0001 decision 4, 2026-12-05). The owner approved the ADR, but they cannot start without inputs
-  only the owner can supply: a spend cap for the AI reviewer (decision 3) and a GitHub App in the IQVO org with every agent
-  runtime switched to its installation token (decision 4). Until then they stay unbuilt.
-
-Implementation state: see the end of this file.
+Accepted 2026-12-18 (owner) for decisions 1, 2, 4 and 5. There is no AI reviewer in CI (owner, 2026-12-18: "we dont need ai review"; ADR 0001
+decision 4 removed `ai-review.yml`). Implemented in the PR that sets this status: `scripts/harness/risk_tier.py`,
+`.github/workflows/risk-tier.yml`, `.github/risk-tiers.yml`, `.github/pull_request_template.md`, the `hook.py pre` agent-approval
+guard and `docs/runbook-agent-identity.md`. Decision 4's separate GitHub identity (the App) and the required status context wait on
+the owner creating the App; until then the hook guard is the enforcement and `enforce_approval` stays false.
 
 ## Context
 
 The reference is *Quality Gates and Review* (Chapter 13, O'Reilly Early Release). Its claim: when agents write most
-of the code, safety comes from layered gates. The gates are cheap and deterministic first, an independent
-inferential reviewer next, and a human last. The human's attention goes where a change's blast radius sets it, not
+of the code, safety comes from layered gates. The gates are cheap and deterministic first, and a human last. The human's attention goes where a change's blast radius sets it, not
 to every line.
 
 We measured the fleet on 2026-12-17:
@@ -69,28 +64,10 @@ We measured the fleet on 2026-12-17:
 
    The `risk-tier` job fails on a PR without the packet, so the agent fixes it before anyone looks.
 
-3. **An independent AI reviewer as a CI job, shadow first** (reverses the 2026-12-05 removal; needs the owner's go
-   and a spend cap):
-   - Runs on medium and high PRs, read-only (no write tools, no push), on a different model from the author's default.
-   - Review passes are split by axis: domain/architecture, contracts and events (CloudEvents, idempotency, outbox),
-     security, and test quality.
-   - Findings are posted as one review comment, each tagged Important, Nit or Pre-existing.
-   - Fail-closed on configuration: a missing key or an API error is a red job, never a green skip. That is the
-     2026-12-05 failure.
-   - **Did-it-act signal.** Each run writes `review-metrics.json` (findings by severity, tokens, cost, wall time) as
-     an artifact. harness-health gains a `review` column again: runs per week, findings per PR, share of PRs
-     reviewed.
-   - **Calibration before blocking.** A nightly eval replays the reviewer on past PRs linked from `INCIDENTS.md`
-     rows (the known-bad set) and on an equal number of clean merged PRs. Recall and false-positive rate are
-     tracked per prompt or model change, and a change stays only if the score holds or rises. The reviewer may block
-     (an open Important finding fails the required `ai-review` context) only after the owner sees 4 weeks of shadow
-     data and says so.
-   - **Convergence limits** (from the chapter's 50-round incident): at most 3 review rounds per PR, re-review only the
-     new diff after round 1, never repeat a posted finding, and flag the whole class when a finding repeats across
-     files.
+3. **No AI reviewer in CI** (owner, 2026-12-18). Review is the deterministic layers above plus the human.
 
-4. **Human approval for high tier through a separate agent identity** (reverses the 2026-09-13 local-only decision
-   for that tier; needs the owner's go):
+4. **Human approval for high tier through a separate agent identity** (accepted 2026-12-18; reverses the 2026-09-13
+   local-only decision for that tier):
    - Agents push and open PRs as a GitHub App (`iqvo-agents[bot]`) with contents and pull-requests write, and never
      with the owner's token.
    - Develop protection then requires 1 approving review on high-tier PRs, via a required `risk-tier` context that is
@@ -112,28 +89,18 @@ We measured the fleet on 2026-12-17:
 
 ## Consequences
 
+- Measured on implementation (2026-12-18), replaying the classifier over the last 60 non-merge commits on develop in six
+  repos (312 commits, template-sync downgrade not applicable to old commits): 42% high, 28% medium, 28% low. That is
+  above the 20% the narrow-path sizing predicted. The drivers are `.github/workflows/**` edits (69 of 312, 51 of them the
+  only high path: the fleet waves that edit `ci.yml` in every repo) and migrations (29). Both are real "can weaken a gate
+  or change state" paths, so the rules are unchanged; `enforce_approval` stays off and the advisory cycle exists to read the
+  rate on live PRs. If workflow waves dominate, the cheap fix is to add them to the sync downgrade by making the wave's
+  `ci.yml` change a template-managed file, not to loosen the tier.
 - Decisions 1, 2 and 5 cost CPU only and ship through the normal template sync. The `risk-tier` check starts
   advisory (not a required context) for one sync cycle so the false-tier rate can be read, then becomes required.
-- Decision 3 costs money per PR. The owner sets the cap before it runs (fleet rule: spend is the owner's call). The
-  chapter's reference point is $15-25 per large-PR review at enterprise depth. A shadow run limited to
-  medium and high PRs, with a capped diff context, should cost a fraction of that. Measured cost is the first number
-  the shadow phase reports.
+- This ADR adds no model spend: the deterministic layers and the human are the whole gate.
 - Decision 4 needs a GitHub App created in the IQVO org and every agent runtime's `gh` auth switched to its
   installation token. Until then the hook guard is the only enforcement, and an agent with the owner's token can
   still go around it outside a hooked session.
 - The 2026-09-28 open gap (a producer tightening a contract shows up only in the weekly e2e run) is not closed here.
   ADR 0001 decision 3 (provider-side contract verification) remains its fix.
-
-## Implementation state (2026-12-18)
-
-- **Decision 1, the classifier: built.** `scripts/harness/risk_tier.py` computes the tier from the changed paths, the diff size,
-  `--breaking` and the sync downgrade (`--template DIR`), with `test_risk_tier.py` (23 tests; each rule shown red under mutation) in
-  `selftest` and `make harness-test`. **Not yet built:** the CI job that runs it in every repo and writes the `risk:*` label and job
-  summary, adding it to `V4_MANAGED`, and the advisory period. Those are the fleet rollout and need the owner's go (a new managed
-  sensor lands fleet-wide first, then the rule: CLAUDE.md "Adding or changing a sensor" step 5).
-- **Decision 2, the evidence packet: partly there.** `diff_guard.py --stats` already prints tests added, assertions changed and gate
-  weakenings. Not built: the PR template, the `hook.py stop` check that the packet is complete, and the `risk-tier` job that fails a
-  PR without it.
-- **Decision 3, the AI reviewer: not built.** Needs the owner's spend cap.
-- **Decision 4, the GitHub App and the human approval for high tier: not built.** Needs the App.
-- **Decision 5, review metrics on the weekly page: not built** (github-org-activity-page).

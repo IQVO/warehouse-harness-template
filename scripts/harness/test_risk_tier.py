@@ -1,173 +1,231 @@
 #!/usr/bin/env python3
-"""Tests for risk_tier.py: each tier rule fires, the sync downgrade holds, and the CLI works in a real repo.
+"""Tests for risk_tier.py (ADR 0002 decisions 1, 2, 4). Run: python3 scripts/harness/test_risk_tier.py
 
-Run: python3 scripts/harness/test_risk_tier.py   (also wired into the template selftest)
-The named incident cases come from ADR 0002's measurement: 100 of the last 100 develop merges had no review; the
-fleet-sync PRs are byte-identical template files and must not need a human each; a 1,000-line PR is where reviews
-find things.
+Each rule has a red case and a green case; the CLI is driven end to end in a real git repo with a template checkout.
 """
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import risk_tier as rt  # noqa: E402
 
+CFG = rt.parse_config("")
 
-def f(path, added=5, removed=0):
-    return (path, added, removed)
+
+def f(path, added=1, removed=0):
+    return {"path": path, "added": added, "removed": removed}
 
 
 def tier(files, **kw):
-    return rt.classify(files, **kw)[0]
+    return rt.classify(files, CFG, **kw)["tier"]
 
 
-class High(unittest.TestCase):
-    def test_every_gate_or_production_path_is_high(self):
-        for path in (".github/workflows/ci.yml", ".github/workflows/deep/x.yml", "scripts/harness/hook.py",
-                     ".claude/settings.json", "lefthook.yml", ".golangci.yml", "Makefile",
-                     "migrations/0007_add.up.sql", "internal/adapters/outbound/postgres/migrations/0001.sql",
-                     "terraform/10-platform/main.tf"):
-            with self.subTest(path=path):
-                self.assertEqual(tier([f(path)]), "high")
+class Tiers(unittest.TestCase):
+    def test_gate_and_state_paths_are_high(self):
+        for p in (".github/workflows/ci.yml", "scripts/harness/hook.py", ".claude/settings.json", "lefthook.yml",
+                  ".golangci.yml", "Makefile", "migrations/0005_x.sql", "terraform/20-apps/main.tf",
+                  ".gremlins.yaml", "internal/architecture/fitness_test.go"):
+            self.assertEqual(tier([f(p)]), "high", p)
 
-    def test_one_high_file_among_docs_makes_the_whole_pr_high(self):
-        self.assertEqual(tier([f("README.md"), f("docs/a.md"), f(".github/workflows/ci.yml")]), "high")
+    def test_docs_guides_and_test_only_are_low(self):
+        for p in ("README.md", "docs/docs/x.mdx", ".claude/rules/rest-api.md", "internal/domain/x_test.go",
+                  "features/stow.feature", "contracts/pinned.json", "system/v1.2.0/openapi.yaml"):
+            self.assertEqual(tier([f(p)]), "low", p)
 
-    def test_a_breaking_contract_change_is_high(self):
-        self.assertEqual(tier([f("apis/openapi.yaml")], breaking=True), "high")
+    def test_everything_else_is_medium(self):
+        for p in ("internal/domain/stock/stock.go", "internal/adapters/outbound/kafka/relay.go", "go.mod",
+                  "charts/x/values.yaml", "apis/openapi.yaml"):
+            self.assertEqual(tier([f(p)]), "medium", p)
 
-    def test_a_diff_over_1000_lines_is_high_but_1000_is_not(self):
-        self.assertEqual(tier([f("internal/domain/a.go", 600, 401)]), "high")
-        self.assertEqual(tier([f("internal/domain/a.go", 600, 400)]), "medium")
+    def test_the_highest_file_sets_the_tier(self):
+        self.assertEqual(tier([f("README.md"), f("internal/domain/x.go"), f("Makefile")]), "high")
+        self.assertEqual(tier([f("README.md"), f("internal/domain/x.go")]), "medium")
 
-    def test_generated_files_do_not_count_toward_the_size(self):
-        big_generated = [f("docs/docs/api/orders.api.mdx", 4000, 0), f("go.sum", 900, 0), f("internal/domain/a.go", 30, 5)]
-        self.assertEqual(tier(big_generated), "medium")
+    def test_size_over_the_limit_is_high_but_generated_files_do_not_count(self):
+        self.assertEqual(tier([f("internal/domain/x.go", 900, 200)]), "high")
+        self.assertEqual(tier([f("internal/domain/x.go", 100), f("docs/docs/api/big.api.mdx", 5000),
+                               f("go.sum", 3000)]), "medium")
 
-    def test_a_repo_override_adds_high_globs(self):
-        extra = {"high": ["apis/*.yaml"], "low": [], "generated": []}
-        self.assertEqual(rt.classify([f("apis/openapi.yaml")], extra=extra)[0], "high")
-        self.assertEqual(rt.classify([f("apis/openapi.yaml")])[0], "medium")
+    def test_breaking_contract_is_high_only_when_spec_breaking_says_so(self):
+        spec = [f("apis/asyncapi.yaml", 3, 3)]
+        self.assertEqual(tier(spec, spec_breaking="fail"), "high")
+        self.assertEqual(tier(spec, spec_breaking="pass"), "medium")
+        self.assertEqual(tier(spec, spec_breaking="unknown"), "medium")
 
+    def test_sync_downgrade_needs_byte_identity_with_the_template(self):
+        files = [f("scripts/harness/hook.py")]
+        same = rt.classify(files, CFG, {"scripts/harness/hook.py": b"x"}, {"scripts/harness/hook.py": b"x"})
+        self.assertEqual(same["tier"], "low")
+        edited = rt.classify(files, CFG, {"scripts/harness/hook.py": b"x"}, {"scripts/harness/hook.py": b"x+weaker"})
+        self.assertEqual(edited["tier"], "high")
+        absent = rt.classify(files, CFG, {}, {"scripts/harness/hook.py": b"x"})
+        self.assertEqual(absent["tier"], "high")
 
-class Low(unittest.TestCase):
-    def test_docs_guides_and_tests_only_is_low(self):
-        files = [f("README.md"), f("docs/adr/0003-x.md"), f(".claude/rules/rest-api.md"),
-                 f("internal/domain/stock/stock_test.go"), f("features/pick.feature"),
-                 f("docs/docs/api/orders.api.mdx"), f("testdata/contracts/inventory.asyncapi.yaml")]
-        self.assertEqual(tier(files), "low")
-
-    def test_one_code_file_among_docs_makes_it_medium(self):
-        self.assertEqual(tier([f("README.md"), f("internal/application/usecases/pick.go")]), "medium")
-
-    def test_a_dependabot_minor_bump_is_low_even_with_go_mod(self):
-        self.assertEqual(tier([f("go.mod", 1, 1), f("go.sum", 2, 2)], dependabot_minor=True), "low")
-
-    def test_dependabot_does_not_downgrade_a_workflow_edit(self):
-        self.assertEqual(tier([f(".github/workflows/ci.yml")], dependabot_minor=True), "high")
-
-    def test_an_empty_diff_is_low(self):
+    def test_empty_diff_is_low(self):
         self.assertEqual(tier([]), "low")
 
 
-class Medium(unittest.TestCase):
-    def test_domain_adapter_chart_and_go_mod_are_medium(self):
-        for path in ("internal/domain/stock/stock.go", "internal/adapters/inbound/http/orders.go",
-                     "charts/x/templates/deployment.yaml", "go.mod", "apis/openapi.yaml", "cmd/api/main.go"):
-            with self.subTest(path=path):
-                self.assertEqual(tier([f(path)]), "medium")
+class Config(unittest.TestCase):
+    def test_overrides_and_defaults(self):
+        cfg = rt.parse_config('# c\nhigh:\n  - "billing/**"   # money\nmax_changed_lines: 50\nenforce_approval: true\n'
+                              'approvers:\n  - alice\n')
+        self.assertEqual(cfg["high"], ["billing/**"])
+        self.assertEqual(cfg["max_changed_lines"], 50)
+        self.assertIs(cfg["enforce_approval"], True)
+        self.assertEqual(cfg["approvers"], ["alice"])
+        self.assertIn("**/*.md", cfg["low"])  # untouched keys keep their defaults
+        self.assertEqual(rt.classify([f("billing/x.go")], cfg)["tier"], "high")
+
+    def test_glob_semantics(self):
+        self.assertTrue(rt.matches("a/b/c.md", ["**/*.md"]))
+        self.assertTrue(rt.matches("c.md", ["**/*.md"]))
+        self.assertFalse(rt.matches("a/c.mdx", ["**/*.md"]))
+        self.assertTrue(rt.matches(".github/workflows/x/y.yml", [".github/workflows/**"]))
+        self.assertFalse(rt.matches("src/Makefile.bak", ["Makefile"]))
 
 
-class SyncDowngrade(unittest.TestCase):
-    """The 50 fleet-sync PRs are byte-identical template files: the template PR got the review once."""
-
-    def test_incident_fleet_sync_of_template_files_is_low(self):
-        files = [f(".github/workflows/ci.yml", 3, 3), f("scripts/harness/hook.py", 20, 4), f("Makefile", 2, 1)]
-        same = {p for p, _, _ in files}
-        tier_, reasons = rt.classify(files, template_identical=same)
-        self.assertEqual(tier_, "low")
-        self.assertTrue(any("sync downgrade" in r for r in reasons))
-
-    def test_one_drifted_file_keeps_the_pr_high(self):
-        files = [f(".github/workflows/ci.yml"), f("scripts/harness/hook.py")]
-        self.assertEqual(tier(files, template_identical={".github/workflows/ci.yml"}), "high")
-
-    def test_a_sync_next_to_a_code_change_is_medium_not_low(self):
-        files = [f("Makefile"), f("internal/domain/a.go")]
-        self.assertEqual(tier(files, template_identical={"Makefile"}), "medium")
-
-    def test_identity_does_not_excuse_a_breaking_change_or_a_huge_diff(self):
-        self.assertEqual(tier([f("Makefile")], template_identical={"Makefile"}, breaking=True), "high")
-        self.assertEqual(tier([f("scripts/harness/hook.py", 1500, 0)], template_identical={"scripts/harness/hook.py"}), "high")
+GOOD = """## Intent
+Reservations expire after the configured TTL, proven by `TestReservationExpires`.
+## Ruled out
+- a cron sweep: needs a second writer to the table
+## Gates run
+- `make check-all` exit 0
+- `make integration` exit 0
+## Test changes
+tests added: 2
+assertions changed: 0
+## Tier
+risk:medium
+"""
 
 
-class Parsing(unittest.TestCase):
-    def test_numstat_lines_and_binary_files(self):
-        text = "12\t3\tinternal/a.go\n-\t-\tdocs/logo.png\n0\t7\tREADME.md\n"
-        self.assertEqual(rt.parse_numstat(text), [("internal/a.go", 12, 3), ("docs/logo.png", 0, 0), ("README.md", 0, 7)])
+class Packet(unittest.TestCase):
+    def test_complete_packet_is_clean(self):
+        self.assertEqual(rt.check_packet(GOOD), [])
 
-    def test_renames_use_the_new_path(self):
-        self.assertEqual(rt.parse_numstat("1\t1\tinternal/{old => new}/a.go\n")[0][0], "internal/new/a.go")
-        self.assertEqual(rt.parse_numstat("1\t1\told.md => new.md\n")[0][0], "new.md")
+    def test_empty_body_has_four_findings(self):
+        self.assertEqual(len(rt.check_packet("")), 4)
 
-    def test_config_subset(self):
-        cfg = rt.parse_config("# per repo\nhigh:\n  - apis/*.yaml\n  - 'charts/**'\nlow:\n  - notes/*\n")
-        self.assertEqual(cfg, {"high": ["apis/*.yaml", "charts/**"], "low": ["notes/*"], "generated": []})
+    def test_intent_must_name_a_test(self):
+        body = GOOD.replace("proven by `TestReservationExpires`", "and it works")
+        self.assertTrue(any("names no test" in m for m in rt.check_packet(body)))
+        self.assertEqual(rt.check_packet(GOOD.replace("`TestReservationExpires`", "`features/reservation_expiry.feature`")), [])
+        self.assertEqual(rt.check_packet(GOOD.replace("`TestReservationExpires`", "`scripts/harness/test_risk_tier.py`")), [])
 
-    def test_config_rejects_unknown_keys(self):
-        with self.assertRaises(ValueError):
-            rt.parse_config("medium:\n  - x\n")
+    def test_a_failing_gate_is_a_finding(self):
+        body = GOOD.replace("`make integration` exit 0", "`make integration` exit 2")
+        self.assertTrue(any("non-zero" in m for m in rt.check_packet(body)))
+
+    def test_html_comment_placeholders_do_not_count_as_content(self):
+        body = GOOD.replace("- a cron sweep: needs a second writer to the table", "<!-- list the options you dropped -->")
+        self.assertTrue(any("Ruled out" in m for m in rt.check_packet(body)))
+
+    def test_test_changes_needs_both_numbers(self):
+        body = GOOD.replace("assertions changed: 0\n", "")
+        self.assertTrue(any("Test changes" in m for m in rt.check_packet(body)))
+
+    def test_exemptions(self):
+        self.assertFalse(rt.packet_required("low", "claudioed", "develop"))
+        self.assertFalse(rt.packet_required("high", "dependabot[bot]", "develop"))
+        self.assertFalse(rt.packet_required("high", "claudioed", "main"))
+        self.assertTrue(rt.packet_required("medium", "claudioed", "develop"))
 
 
-class Cli(unittest.TestCase):
-    def run_cli(self, *args, stdin=None, cwd=None):
-        return subprocess.run([sys.executable, os.path.join(HERE, "risk_tier.py"), *args], input=stdin,
-                              capture_output=True, text=True, cwd=cwd)
+def review(user, state, sha, at):
+    return {"user": {"login": user}, "state": state, "commit_id": sha, "submitted_at": at}
 
-    def test_stdin_numstat(self):
-        r = self.run_cli("--stdin", "--json", stdin="3\t1\tREADME.md\n", cwd=tempfile.gettempdir())
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('"label": "risk:low"', r.stdout)
 
-    def test_bad_override_file_is_a_what_why_fix_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg = Path(tmp) / "risk-tiers.yml"
-            cfg.write_text("nonsense:\n  - x\n")
-            r = self.run_cli("--stdin", "--config", str(cfg), stdin="1\t1\tREADME.md\n")
-        self.assertEqual(r.returncode, 2)
-        for word in ("WHAT:", "WHY:", "FIX:"):
-            self.assertIn(word, r.stderr)
+class Approval(unittest.TestCase):
+    def test_approval_on_the_current_head(self):
+        self.assertEqual(rt.approval([review("claudioed", "APPROVED", "abc", "1")], "abc", ["claudioed"]), "claudioed")
 
-    def test_real_repo_with_template_identity(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo, template = Path(tmp, "svc"), Path(tmp, "template")
-            (template / "scripts/harness").mkdir(parents=True)
-            (template / "scripts/harness/hook.py").write_text("same\n")
-            (repo / "scripts/harness").mkdir(parents=True)
+    def test_approval_on_an_older_head_does_not_count(self):
+        self.assertIsNone(rt.approval([review("claudioed", "APPROVED", "old", "1")], "new", ["claudioed"]))
 
-            def g(*a):
-                subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=repo, check=True,
-                               capture_output=True)
-            g("init", "-q", "-b", "develop")
-            (repo / "README.md").write_text("x\n")
-            g("add", "-A")
-            g("commit", "-q", "-m", "base")
-            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
-            (repo / "scripts/harness/hook.py").write_text("same\n")
-            g("add", "-A")
-            g("commit", "-q", "-m", "sync")
-            plain = self.run_cli("--base", base, cwd=repo)
-            synced = self.run_cli("--base", base, "--template", str(template), cwd=repo)
-            (template / "scripts/harness/hook.py").write_text("newer\n")
-            drifted = self.run_cli("--base", base, "--template", str(template), cwd=repo)
-        self.assertTrue(plain.stdout.startswith("risk:high"), plain.stdout)
-        self.assertTrue(synced.stdout.startswith("risk:low"), synced.stdout)
-        self.assertTrue(drifted.stdout.startswith("risk:high"), drifted.stdout)
+    def test_someone_else_does_not_count(self):
+        self.assertIsNone(rt.approval([review("agent-bot", "APPROVED", "abc", "1")], "abc", ["claudioed"]))
+
+    def test_a_later_changes_requested_cancels_it(self):
+        rs = [review("claudioed", "APPROVED", "abc", "1"), review("claudioed", "CHANGES_REQUESTED", "abc", "2")]
+        self.assertIsNone(rt.approval(rs, "abc", ["claudioed"]))
+
+    def test_comments_do_not_cancel_an_approval(self):
+        rs = [review("claudioed", "APPROVED", "abc", "1"), review("claudioed", "COMMENTED", "abc", "2")]
+        self.assertEqual(rt.approval(rs, "abc", ["claudioed"]), "claudioed")
+
+
+def git(d, *a):
+    subprocess.run(["git", "-C", d, "-c", "user.email=t@t", "-c", "user.name=t", *a], check=True, capture_output=True)
+
+
+class EndToEnd(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="risk-")
+        self.t = tempfile.mkdtemp(prefix="risk-tpl-")
+        git(self.d, "init", "-q", "-b", "develop")
+        os.makedirs(os.path.join(self.d, "scripts/harness"))
+        os.makedirs(os.path.join(self.t, "scripts/harness"))
+        self.w("scripts/harness/hook.py", "v1")
+        git(self.d, "add", ".")
+        git(self.d, "commit", "-q", "-m", "base")
+        git(self.d, "switch", "-q", "-c", "feature/x")
+
+    def w(self, rel, text, root=None):
+        with open(os.path.join(root or self.d, rel), "w") as fh:
+            fh.write(text)
+
+    def run_cli(self, *args):
+        p = subprocess.run([sys.executable, os.path.join(HERE, "risk_tier.py"), "--base", "develop", "--json", *args],
+                           cwd=self.d, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def commit(self):
+        git(self.d, "add", ".")
+        git(self.d, "commit", "-q", "-m", "change")
+
+    def test_a_sync_pr_is_low_and_a_hand_edit_of_the_same_file_is_high(self):
+        self.w("scripts/harness/hook.py", "v2")
+        self.w("scripts/harness/hook.py", "v2", root=self.t)
+        self.commit()
+        self.assertEqual(self.run_cli("--template", self.t)["tier"], "low")
+        self.w("scripts/harness/hook.py", "v2 and weaker")
+        self.commit()
+        self.assertEqual(self.run_cli("--template", self.t)["tier"], "high")
+
+    def test_medium_pr_without_a_packet_has_findings_with_one_it_has_none(self):
+        self.w("internal.go", "package x\n")
+        self.commit()
+        r = self.run_cli("--author", "claudioed")
+        self.assertEqual(r["tier"], "medium")
+        self.assertEqual(len(r["findings"]), 4)
+        body = os.path.join(self.t, "body.md")
+        self.w("body.md", GOOD, root=self.t)
+        self.assertEqual(self.run_cli("--author", "claudioed", "--body-file", body)["findings"], [])
+
+    def test_high_pr_approval_is_advisory_until_enforced(self):
+        self.w("Makefile", "all:\n")
+        self.commit()
+        head = subprocess.run(["git", "-C", self.d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        body = os.path.join(self.t, "body.md")
+        self.w("body.md", GOOD, root=self.t)
+        r = self.run_cli("--author", "claudioed", "--body-file", body, "--head-sha", head)
+        self.assertEqual((r["tier"], r["findings"]), ("high", []))
+        self.assertTrue(any("advisory" in x for x in r["reasons"]))
+        cfg = os.path.join(self.t, "cfg.yml")
+        self.w("cfg.yml", "enforce_approval: true\n", root=self.t)
+        r = self.run_cli("--author", "claudioed", "--body-file", body, "--head-sha", head, "--config", cfg)
+        self.assertTrue(any("APPROVED review" in x for x in r["findings"]))
+        rev = os.path.join(self.t, "rev.json")
+        self.w("rev.json", json.dumps([review("claudioed", "APPROVED", head, "1")]), root=self.t)
+        r = self.run_cli("--author", "claudioed", "--body-file", body, "--head-sha", head, "--config", cfg,
+                         "--reviews-json", rev)
+        self.assertEqual((r["findings"], r["approver"]), ([], "claudioed"))
 
 
 if __name__ == "__main__":
