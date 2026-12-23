@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -71,6 +72,14 @@ class Gs1PackageDistribution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as repo:
             self.migrator(repo, profile="platform", with_gs1=True).gs1_package()
             self.assertFalse(os.path.exists(os.path.join(repo, GS1_DIR)))
+
+    def test_health_drift_reports_files_missing_from_a_carried_package(self):
+        with tempfile.TemporaryDirectory() as d:
+            carried = "internal/domain/shared/gs1/scan.go"
+            drift = health.managed_drift(Path(d), {carried})
+            self.assertIn("internal/domain/shared/gs1/gln.go (missing)", drift)
+            self.assertIn("internal/domain/shared/gs1/scan_fields.go (missing)", drift)
+            self.assertFalse([x for x in health.managed_drift(Path(d), set()) if "/gs1/" in x])
 
     def test_health_drift_check_lists_the_package(self):
         self.assertTrue(set(v3.GS1_PACKAGE) <= set(health.managed_list()))
