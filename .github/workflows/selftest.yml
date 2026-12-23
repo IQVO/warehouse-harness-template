@@ -49,6 +49,10 @@ jobs:
         run: go test ./internal/domain/shared/gs1/ -race -count=1
       - name: Consumer contract kit gate (pure comparison) tests
         run: python3 scripts/harness/test_pinned_contract_gate.py
+      - name: Pinned-consumers lookup (spec-breaking job's consumer naming) tests
+        run: python3 scripts/harness/test_pinned_consumers.py
+      - name: ci.yml migration to the aggregate gate + scheduled.yml split (idempotent, dry-run) tests
+        run: python3 tools/test_migrate_ci_gate.py
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
@@ -65,6 +69,8 @@ jobs:
         run: python3 tools/test_agents_colocation_template.py
       - name: System assets builder (resolver bites, folder replace, containers from the rendered fixture chart, skill + CLAUDE.md block pinned), PyYAML and helm from the steps above
         run: python3 tools/test_system_assets.py
+      - name: Sharded fuzz nightly (fuzz_split guard bites, fuzz-smoke --list / FUZZ_TARGETS_FILE, workflow template shape)
+        run: python3 tools/test_fuzz_split.py
       - name: Python scripts compile
         run: python3 -m py_compile scripts/harness/*.py scripts/*.py tools/*.py tools/system-assets/*.py
       - name: Managed Go fitness tests build and pass
@@ -95,3 +101,32 @@ jobs:
           cmp INCIDENTS.md "$t/INCIDENTS.md"   # the fleet incident log is template-managed (byte-identical)
           python3 tools/migrate_v4.py --repo "$t" --template "$PWD" --dry-run | tee "$t/second-v4.log"
           if grep -q 'INCIDENTS.md' "$t/second-v4.log"; then echo "migrate_v4 is not idempotent on INCIDENTS.md"; exit 1; fi
+
+  # Property-based and fuzz tests of the template's own Go (fleet rule property-and-fuzz-testing): the
+  # rapid + native fuzz tests of the GS1 package live in tools/gs1pbt (the gs1 directory is byte-identical
+  # in every service and digest-pinned, so nothing can be added inside it), and a Kafka-capable scaffold's
+  # CloudEvents helper ships its own FuzzDecode / FuzzNewDecodeRoundTrip / rapid property. The scaffold's
+  # prop-fuzz job and fuzz-nightly.yml are the .template files that new-service.sh activates.
+  prop-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Property tests (make prop)
+        run: make prop
+      - name: Fuzz smoke (make fuzz-smoke)
+        run: make fuzz-smoke
+      - name: A Kafka-capable scaffold's CloudEvents helper ships green property and fuzz tests
+        run: bash tools/test_cloudevents_pbt.sh
+      - name: fuzz-smoke total budget (tools/test_fuzz_smoke_budget.sh)
+        run: bash tools/test_fuzz_smoke_budget.sh
+      - name: Upload crashing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-crashers
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore

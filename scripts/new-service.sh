@@ -25,7 +25,7 @@
 # CloudEvents (fleet-mandatory, see .claude/rules/integration-events.md):
 # when <event-subdomain> and <event-context> are given, the service is
 # Kafka-capable and the script generates
-# internal/adapters/kafka/cloudevents/{cloudevents.go,cloudevents_test.go}
+# internal/adapters/kafka/cloudevents/{cloudevents.go,cloudevents_test.go,cloudevents_order_test.go}
 # from templates/cloudevents/*.tmpl -- the ONLY envelope helper a Kafka
 # publisher/consumer may use. Two namespaces exist:
 #   warehouse      (default): type com.warehouse.<subdomain>.<context>...,
@@ -37,7 +37,7 @@
 #                  CONTEXT in source and urn, the warehouse fleet the REPO)
 #                  e.g. bash scripts/new-service.sh customer-ordering order commerce customer-ordering retailnetwork
 # Then run:
-#   go get github.com/cloudevents/sdk-go/v2@latest github.com/segmentio/kafka-go
+#   go get github.com/cloudevents/sdk-go/v2@latest github.com/segmentio/kafka-go pgregory.net/rapid@v1.3.0
 #   go test ./internal/adapters/kafka/cloudevents/...
 # Omit both event args for a service with no Kafka I/O (and delete
 # .claude/rules/integration-events.md). There is NO envelope toggle to
@@ -177,6 +177,12 @@ if [[ -f .github/workflows/fuzz-nightly.yml.template ]]; then
   echo "  activated .github/workflows/fuzz-nightly.yml (was fuzz-nightly.yml.template)"
 fi
 
+# scheduled.yml (weekly mutation + drift, kept out of ci.yml) ships as a .template for the same reason.
+if [[ -f .github/workflows/scheduled.yml.template ]]; then
+  mv .github/workflows/scheduled.yml.template .github/workflows/scheduled.yml
+  echo "  activated .github/workflows/scheduled.yml (was scheduled.yml.template)"
+fi
+
 # selftest.yml is the TEMPLATE's own gate (hook, harness and scaffold self-tests). A service that
 # keeps it runs template-only jobs and trips repo_lint R5 on its {{PLACEHOLDERS}} comment
 # (inbound-receiving, product-master and slotting-optimization inherited it), so drop it here.
@@ -220,7 +226,7 @@ if [[ -n "${EVENT_SUBDOMAIN}" ]]; then
   if [[ "${EVENT_NAMESPACE}" == "warehouse" ]]; then
     namespace_sed=(-e "/{{NAMESPACE_SUMMARY}}/d")
   fi
-  for f in cloudevents.go cloudevents_test.go; do
+  for f in cloudevents.go cloudevents_test.go cloudevents_order_test.go; do
     sed \
       -e "s|{{SERVICE_REPO}}|${SERVICE_REPO}|g" \
       -e "s|{{EVENT_NAMESPACE}}|${EVENT_NAMESPACE}|g" \

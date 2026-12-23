@@ -48,6 +48,39 @@ class SyncManaged(unittest.TestCase):
             (root / "plain").mkdir()
             self.assertEqual(hh.discover_repos(root), ["a"])
 
+    def test_stale_branch_from_a_merged_sync_is_reset_to_develop(self):
+        """A merged sync leaves harness/sync-managed behind. Stacking new commits on that old tip made 40 sync PRs
+        conflict with develop (2026-12-19): the branch must be force-reset to develop's tip first."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "r").mkdir()
+            git("init", "-q", cwd=root / "r")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x", cwd=root / "r")
+            git("update-ref", "refs/remotes/origin/develop", "HEAD", cwd=root / "r")
+            log = root / "gh.log"
+            fake = root / "bin"
+            fake.mkdir()
+            (fake / "gh").write_text(
+                "#!/usr/bin/env bash\n"
+                f'echo "$*" >> "{log}"\n'
+                'case "$*" in\n'
+                '  "pr list"*) exit 0;;\n'
+                '  *"git/ref/heads/develop"*) echo DEVELOPSHA;;\n'
+                '  *"-X PATCH"*) exit 0;;\n'
+                '  *"git/refs"*) echo "Reference already exists" >&2; exit 1;;\n'
+                '  *"-X PUT"*) cat > /dev/null;;\n'
+                '  "pr create"*) echo https://github.com/IQVO/r/pull/1;;\n'
+                'esac\n')
+            (fake / "gh").chmod(0o755)
+            env = {**__import__("os").environ, "PATH": f"{fake}:{__import__('os').environ['PATH']}"}
+            r = subprocess.run([sys.executable, str(SYNC), "r", "--repos-root", d], capture_output=True, text=True, env=env)
+            calls = log.read_text()
+            self.assertIn("-X PATCH repos/IQVO/r/git/refs/heads/harness/sync-managed", calls, r.stdout + r.stderr)
+            self.assertIn("sha=DEVELOPSHA", calls)
+            self.assertIn("force=true", calls)
+            self.assertLess(calls.index("-X PATCH"), calls.index("-X PUT"), "reset the branch BEFORE writing files")
+            self.assertIn("pull/1", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
