@@ -109,6 +109,10 @@ def v4_managed() -> list[str]:
 def managed_drift(repo: Path, files: set) -> list[str]:
     """Managed files that differ from (or, for the core set, are missing vs) this template. Weekly sync closes them."""
     drift = []
+    # The GS1 package is opt-in as a UNIT: scan.go needs scan_fields.go and gln.go, so a repo that carries any of its
+    # files must receive the ones added later, or the sync writes a package that does not compile.
+    gs1 = _list(HERE.parent / "tools" / "migrate_v3.py", "GS1_PACKAGE = [")
+    carries_gs1 = any(rel in files for rel in gs1)
     # migrate_v4's V4_MANAGED files (INCIDENTS.md, the review subagents, test_red_issue.py) are fleet-mandatory
     # like CORE_MANAGED: a repo missing one is drift, not "in sync".
     for rel in managed_list():
@@ -116,7 +120,7 @@ def managed_drift(repo: Path, files: set) -> list[str]:
         if not src.is_file():
             continue
         if rel not in files:
-            if rel in CORE_MANAGED or rel in v4_managed():
+            if rel in CORE_MANAGED or rel in v4_managed() or (carries_gs1 and rel in gs1):
                 drift.append(f"{rel} (missing)")
             continue
         if show(repo, rel) != src.read_text(errors="replace"):
