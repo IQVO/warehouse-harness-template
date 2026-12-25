@@ -193,10 +193,10 @@ fi
 
 # The template's own tooling never reaches a service either (HARNESS.md, "Template tooling that must NOT be copied
 # into an instantiated service"): tools/ (migrate_v3/v4, harness_eval*, harness_probe bring or measure an existing
-# repo against the template, from a template checkout), benchmarks/wms-bench/ (evaluates repos FROM the template),
+# repo against the template, from a template checkout), docs/implementation/ (explains THIS repository),, benchmarks/wms-bench/ (evaluates repos FROM the template),
 # the fleet audit/health scripts, and the scaffolder and its self-test themselves. Before this block a scaffold
 # carried all of it (iqvo-assets-control: 57 files nothing in its CI, Makefile, hooks or skills referenced).
-for p in tools benchmarks scripts/harness-audit.py scripts/harness-health.py scripts/scaffold-selftest.sh scripts/new-service.sh; do
+for p in tools benchmarks docs/implementation scripts/harness-audit.py scripts/harness-health.py scripts/scaffold-selftest.sh scripts/new-service.sh; do
   if [[ -e "$p" ]]; then
     rm -r "$p"
     echo "  removed $p (template-only tooling)"

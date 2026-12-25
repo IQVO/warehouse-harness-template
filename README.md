@@ -18,6 +18,11 @@ Start with [`HARNESS.md`](HARNESS.md) — it documents every sensor's
 purpose, cost, and lifecycle position, and the specific incident each
 architecture fitness test was written to prevent from recurring.
 
+## Reading the implementation
+
+To understand how the repository works inside, start with
+[`docs/implementation/`](docs/implementation/README.md).
+
 ## Instantiating this template into a new (or existing) repo
 
 ```bash

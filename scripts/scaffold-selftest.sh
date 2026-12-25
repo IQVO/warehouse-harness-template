@@ -68,7 +68,7 @@ grep -q '^  prop-fuzz:' .github/workflows/ci.yml || fail "a scaffold's ci.yml mu
 # The template's own tooling never reaches a service either (HARNESS.md, "Template tooling that must NOT be copied"):
 # tools/ (migrate_v3/v4, harness_eval*, harness_probe bring or measure an existing repo against the template),
 # benchmarks/wms-bench/, the fleet audit/health scripts, and the scaffolder and its self-test themselves.
-for p in tools benchmarks scripts/new-service.sh scripts/scaffold-selftest.sh scripts/harness-audit.py scripts/harness-health.py; do
+for p in tools benchmarks docs/implementation scripts/new-service.sh scripts/scaffold-selftest.sh scripts/harness-audit.py scripts/harness-health.py; do
   [[ ! -e "$p" ]] || fail "a scaffold must not keep the template-only $p"
 done
 python3 scripts/harness/repo_lint.py >"$work/repo-lint.log" 2>&1 || true   # a fresh scaffold is red by design (no web/, MEASURED_* placeholders)
