@@ -53,9 +53,9 @@
 #     mutation` will fail loudly with an unhelpful gremlins config error
 #     until you replace them, which is the point (better a loud failure
 #     than a silently-accepted 0% threshold).
-#   - go.mod's module path / real dependency versions -- run `go mod init
-#     github.com/IQVO/<repo>` yourself, then `go get` the pinned
-#     versions HARNESS.md references (arch-go, testcontainers, gremlins).
+#   - real dependency versions -- `go get` the pinned versions HARNESS.md
+#     references (arch-go, testcontainers, gremlins). The module path IS set
+#     here: github.com/claudioed/<repo>, the fleet's convention.
 #
 # After running this script:
 #   1. grep -rn '{{' .   -- confirm zero remaining placeholders except the
@@ -63,7 +63,6 @@
 #      none; its only open markers are the documented "FILL IN" ones.
 #   2. Fill in .claude/rules/*.md for real once the domain exists.
 #   3. Write real domain/application/adapters code, then:
-#        go mod init github.com/IQVO/<repo>
 #        go get github.com/arch-go/arch-go@v1.7.0
 #        go test ./internal/architecture/... -v   # should PASS trivially on an empty tree
 #   4. make mutation-full, read the measured efficacy/mutant-coverage,
@@ -309,6 +308,14 @@ if [[ -d "${pkg_dir}" ]]; then
   fi
 else
   echo "::warning:: ${pkg_dir} not found, skipping Dockerfile/.dockerignore/checklist"
+fi
+
+# The module path the arch rules (modulePath) and the generated code import. Only the template's own module
+# line is replaced, so a re-run never renames a module the service has since chosen.
+if [[ -f go.mod ]]; then
+  sed -i.bak "s|^module github.com/claudioed/warehouse-harness-template$|module github.com/claudioed/${SERVICE_REPO}|" go.mod
+  rm -f go.mod.bak
+  echo "  substituted go.mod: module github.com/claudioed/${SERVICE_REPO}"
 fi
 
 # .gremlins.yaml's {{MEASURED_*}} placeholders are deliberately NOT

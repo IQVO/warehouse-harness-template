@@ -10,7 +10,7 @@
 # CLAUDE.md — {{SERVICE_REPO}}
 
 `{{SERVICE_REPO}}` is a bounded context of the `warehouse-systems` fleet (GitHub org `IQVO`, Go module
-github.com/IQVO/{{SERVICE_REPO}}, scaffolded from warehouse-harness-template). FILL IN: its strategic
+github.com/claudioed/{{SERVICE_REPO}}, scaffolded from warehouse-harness-template). FILL IN: its strategic
 classification (Core / Supporting / Generic) and tier, the one question it answers, what it explicitly does
 NOT own, its richest aggregate (package `{{RICHEST_AGGREGATE}}`) and the binaries it ships under cmd/.
 

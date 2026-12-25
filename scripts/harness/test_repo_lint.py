@@ -4,6 +4,7 @@
 Two cases are the real incidents that motivated the sensor (warehouse-planning's `web` job and the
 Dependabot /web entry depending on ../../warehouse-ui-kit); they must keep failing the lint.
 """
+import pathlib
 import json
 import os
 import subprocess
@@ -1167,6 +1168,20 @@ class RepoLint(unittest.TestCase):
         wf2 = self.GATE_WF.replace("needs: [ci-gate]", "needs: ci-gate")
         self.assertEqual(self.r15(wf2)[1], [])
 
+
+    # ---- R17: hashFiles is a step-level function ----------------------------------------------------------
+    def test_r17_incident_job_level_hashfiles(self):
+        bad = "on: push\njobs:\n  pinned-contracts:\n    runs-on: ubuntu-latest\n    if: hashFiles('contracts/pinned.json') != ''\n    steps:\n      - run: echo\n"
+        good = "on: push\njobs:\n  pinned-contracts:\n    runs-on: ubuntu-latest\n    steps:\n      - if: hashFiles('contracts/pinned.json') != ''\n        run: echo\n"
+        for name in ("ci.yml", "ci.yml.template"):
+            with self.subTest(name):
+                root = pathlib.Path(tempfile.mkdtemp())
+                wf = root / ".github" / "workflows"
+                wf.mkdir(parents=True)
+                (wf / name).write_text(bad)
+                self.assertIn("error [R17]", lint(str(root))[1])
+                (wf / name).write_text(good)
+                self.assertNotIn("error [R17]", lint(str(root))[1])
 
     # ---- R16: no skip cascade behind an always() gate ------------------------------------------------------
     BARE_MAIN = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"

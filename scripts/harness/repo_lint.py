@@ -84,6 +84,9 @@ Checks
 
 Usage: repo_lint.py [--root .] [--stale-owners claudioed,other]   exit 0 clean, 1 findings.
 Suppress one line with the text `repo-lint: ignore` on it (use sparingly, say why).
+
+  R17 job-hashfiles   (always on) no job-level `if:` calls `hashFiles()`: it exists only in steps.
+                      (incident 2026-12-25: ci.yml.template's `pinned-contracts` made every rendered ci.yml invalid)
 """
 import argparse
 import fnmatch
@@ -1114,6 +1117,17 @@ def check_skip_cascade(root, path):
                     "so a red sensor would still publish", fix)
 
 
+def check_job_hashfiles(root, path):
+    """R17: `hashFiles()` in a job-level `if:`."""
+    for jid, (first, buf) in split_jobs(read(path)).items():
+        off, cond = _job_if(buf)
+        if cond and "hashFiles(" in cond and "repo-lint: ignore" not in buf[off]:
+            err("R17", rel(root, path), first + off, f"job `{jid}` calls hashFiles() in its job-level `if:`",
+                "hashFiles is only available in steps: GitHub rejects the whole workflow, so NO job runs and no "
+                "required check ever starts",
+                "move the `if: hashFiles(...)` onto each step of the job")
+
+
 def go_test_files(root):
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in (".git", "node_modules", "vendor", ".claude", "web")]
@@ -1233,6 +1247,7 @@ def main():
         check_pins(root, w)
         check_ci_gate(root, w)
         check_skip_cascade(root, w)
+        check_job_hashfiles(root, w)
     for e in errors:
         print(e)
     print(f"repo-lint: {len(errors)} error(s)")

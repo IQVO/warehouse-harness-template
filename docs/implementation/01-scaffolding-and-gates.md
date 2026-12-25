@@ -67,11 +67,6 @@ literals. The line that needs action is in `.gremlins.yaml`.
 
 ### What you still have to do
 
-- **Rename the Go module.** The template already has a `go.mod` named
-  `github.com/claudioed/warehouse-harness-template`, and the script does not change it. Run
-  `go mod edit -module github.com/IQVO/<repo>` (`go mod init` fails because the file exists). Until you do,
-  `TestHexagonalArchitecture` looks for `github.com/IQVO/<repo>`, finds nothing and passes even when a layer
-  rule is broken.
 - Fill in the `FILL IN` markers in `CLAUDE.md` and the skeletons under `.claude/rules/`.
 - Run `lefthook install`.
 - Measure mutation scores and set the thresholds (see [Configuration](#configuration-files)).
@@ -101,8 +96,8 @@ plant a violation, expect red, fix it and expect green. It checks:
 - the sensors for in-memory adapters in `cmd/`, Go files at the root, and MCP/A2A authority declarations;
 - `WITH_GS1=1`, both event namespaces and rejection of an invalid tier.
 
-It does not run the hexagonal rules or the rendered CI workflow. That is why the two problems noted on this
-page (module name, `pinned-contracts`) do not make it fail.
+It also checks that `go.mod` carries the service's module name (`github.com/claudioed/<repo>`) and that a planted
+layer violation turns `TestHexagonalArchitecture` red. It does not run the rendered CI workflow.
 
 ## Packaging and CI blocks
 
@@ -183,10 +178,6 @@ Things that are not obvious from the job names:
 
 A fresh scaffold is red by design: `web`, `docs-api-drift`, the chart and the API specs do not exist yet. Add
 the part, or delete the job **and its entry in `ci-gate`'s `needs`**.
-
-**Known defect:** `pinned-contracts` has `if: hashFiles('contracts/pinned.json') != ''` at job level. GitHub
-does not allow `hashFiles` there, and `actionlint` rejects the rendered file. GitHub rejects a workflow with
-this kind of error as a whole. Move the existence test into a step before relying on this CI.
 
 ## The other workflows
 

@@ -73,6 +73,18 @@ class PreGuard(unittest.TestCase):
         self.allowed("git push -u origin feature/x")
         self.allowed("git push", cwd=self.feat)
 
+    def test_push_through_git_global_options_and_nested_shells(self):
+        # incident 2026-12-25: `-C <dir>` hid the subcommand, `bash -c` hid the whole command
+        self.blocked(f"git -C {self.feat} push origin develop")
+        self.blocked("git -c core.x=y push origin main")
+        self.blocked(f"git -C {self.dev} push")  # the branch is the one of the -C directory
+        self.blocked('bash -c "git push origin main"')
+        self.blocked("sh -lc 'make check && git push origin develop'")
+        self.blocked(f'bash -c "git -C {self.feat} commit --no-verify -m x"')
+        self.allowed(f"git -C {self.feat} push", cwd=self.dev)
+        self.allowed('bash -c "git push -u origin feature/x"')
+        self.allowed(f"git -C {self.feat} status")
+
     def test_force_push(self):
         self.blocked("git push --force origin feature/x")
         self.blocked("git push -f origin feature/x")
