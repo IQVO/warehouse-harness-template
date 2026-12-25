@@ -49,10 +49,9 @@ inbound and outbound adapters never import each other (two rules); nothing under
 [`fitness_test.go`](../../internal/architecture/fitness_test.go) adds: the MCP adapter imports only itself,
 application and domain, and nothing under `internal/` imports it.
 
-> **Watch out: `modulePath` must match `go.mod`.** It is the placeholder `github.com/IQVO/{{SERVICE_REPO}}` here, and
-> [`new-service.sh`](../../scripts/new-service.sh) fills it with the directory name. If it names a different module,
-> the arch-go rules find no packages and **pass**. In the template they therefore check nothing. After scaffolding,
-> make sure the constant equals your `module` line.
+> **`modulePath` must match `go.mod`.** arch-go finds no packages under a wrong module path and **passes**.
+> [`new-service.sh`](../../scripts/new-service.sh) sets both to `github.com/claudioed/<directory name>`, and
+> `TestModulePathMatchesGoMod` fails when they differ. In the template itself the placeholder stays and the test skips.
 
 ### 2. Syntax trees and text scans
 

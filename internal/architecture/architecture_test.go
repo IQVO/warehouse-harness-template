@@ -14,13 +14,36 @@
 package architecture
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	archgo "github.com/arch-go/arch-go/api"
 	"github.com/arch-go/arch-go/api/configuration"
 )
 
-const modulePath = "github.com/IQVO/{{SERVICE_REPO}}"
+const modulePath = "github.com/claudioed/{{SERVICE_REPO}}"
+
+// arch-go matches nothing, and therefore passes, when modulePath is not the go.mod module.
+func TestModulePathMatchesGoMod(t *testing.T) {
+	if strings.Contains(modulePath, "{{") {
+		t.Skip("template: scripts/new-service.sh substitutes modulePath")
+	}
+	gomod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(gomod), "\n") {
+		if module, ok := strings.CutPrefix(line, "module "); ok {
+			if module = strings.TrimSpace(module); module != modulePath {
+				t.Fatalf("WHAT: modulePath is %q but go.mod declares %q.\nWHY: every arch rule then matches "+
+					"no package and passes.\nFIX: set modulePath to the go.mod module.", modulePath, module)
+			}
+			return
+		}
+	}
+	t.Fatal("go.mod has no module line")
+}
 
 func TestHexagonalArchitecture(t *testing.T) {
 	moduleInfo := configuration.Load(modulePath)

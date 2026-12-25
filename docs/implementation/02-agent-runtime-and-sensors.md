@@ -33,7 +33,7 @@ For shell commands, `check_shell()` splits the line on `&&`, `||`, `;`, `|` and 
 
 For edits, `check_paths()` blocks generated files (`GENERATED_GLOBS`, plus an optional `scripts/harness/protected-paths.txt`). With `HARNESS_PROTECT_THRESHOLDS=1` it also blocks edits to the gates themselves (`THRESHOLD_GLOBS`).
 
-This is a guard against mistakes, not a sandbox. It reads the command text, so `bash -c "git push origin main"` or `git -C <dir> push origin develop` is not recognised.
+This is a guard against mistakes, not a sandbox. It looks past git global options (`-C`, `-c`) and into `bash -c` / `sh -c` scripts, but it only reads the command text, so a script file or an alias is not seen.
 
 ### `post`: after an edit
 
@@ -95,7 +95,7 @@ Each has a `test_<name>.py` next to it.
 
 - **Runs:** in the CI `guide-lint` job and in the self-test.
 - **Input:** workflows, Dependabot config, charts, Makefile, guide files, test files.
-- **Algorithm:** 16 independent static checks, each from a real incident (numbered R1 to R16 in the docstring). They cover workflow paths and `needs`, Dependabot coverage, stale owners, leftover placeholders, unrun chart tests, unmounted ConfigMaps, coverage scope drift, harness files, unpinned actions and tools, property and fuzz tests, and the `ci-gate` job graph.
+- **Algorithm:** 17 independent static checks, each from a real incident (numbered R1 to R17 in the docstring). They cover workflow paths and `needs`, Dependabot coverage, stale owners, leftover placeholders, unrun chart tests, unmounted ConfigMaps, coverage scope drift, harness files, unpinned actions and tools, property and fuzz tests, and the `ci-gate` job graph.
 - **Output:** findings and exit 1. `repo-lint: ignore` suppresses a line.
 
 ### [guide_lint.py](../../scripts/harness/guide_lint.py): guides that rot

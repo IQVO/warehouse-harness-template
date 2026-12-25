@@ -163,11 +163,58 @@ def matches(path: str, globs: list[str]) -> str | None:
 
 
 # --------------------------------------------------------------------------- pre
+# git options that come BEFORE the subcommand and take their value as the next token.
+GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+SHELLS = {"bash", "sh", "zsh"}
+
+
+def split_git(root: str, toks: list[str]) -> tuple[str, list[str], str]:
+    """-> (subcommand, its arguments, the directory git runs in)."""
+    i, where = 1, root
+    while i < len(toks) and toks[i].startswith("-"):
+        if toks[i] == "-C" and i + 1 < len(toks):
+            where = os.path.join(where, os.path.expanduser(toks[i + 1]))
+        i += 2 if toks[i] in GIT_VALUE_OPTS else 1
+    return (toks[i], toks[i + 1:], where) if i < len(toks) else ("", [], where)
+
+
+def nested_script(toks: list[str]) -> str:
+    """The script of `bash -c "<script>"` (also -lc, -ec, ...), or ''."""
+    if os.path.basename(toks[0]) in SHELLS:
+        for i, t in enumerate(toks[1:-1], 1):
+            if re.match(r"^-[a-z]*c$", t):
+                return toks[i + 1]
+    return ""
+
+
+def split_segments(command: str) -> list[str]:
+    """Like the naive split on `&&`, `||`, `;`, `|` and newlines, but not inside quotes."""
+    segments, buf, quote, i = [], "", "", 0
+    while i < len(command):
+        c = command[i]
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif c in ";|\n" or command.startswith("&&", i):
+            segments.append(buf)
+            buf = ""
+            i += 2 if command.startswith(("&&", "||"), i) else 1
+            continue
+        buf += c
+        i += 1
+    segments.append(buf)
+    return [s.strip() for s in segments if s.strip()]
+
+
 def check_shell(root: str, command: str) -> str | None:
     if not command.strip():
         return None
     # Split on shell separators so `a && git push origin develop` is seen.
-    segments = [s.strip() for s in re.split(r"&&|\|\||;|\n|\|", command) if s.strip()]
+    # Both splits are checked: the quote-aware one keeps a `bash -c '...'` script whole, and the naive one
+    # still sees a command between two stray apostrophes (heredoc prose).
+    naive = [s.strip() for s in re.split(r"&&|\|\||;|\n|\|", command) if s.strip()]
+    segments = naive + [s for s in split_segments(command) if s not in naive]
     for seg in segments:
         try:
             toks = shlex.split(seg)
@@ -180,9 +227,13 @@ def check_shell(root: str, command: str) -> str | None:
             toks = toks[1:]
         if not toks:
             continue
+        inner = nested_script(toks)
+        if inner:
+            msg = check_shell(root, inner)
+            if msg:
+                return msg
         if toks[0] == "git":
-            sub = next((t for t in toks[1:] if not t.startswith("-")), "")
-            args = toks[toks.index(sub) + 1:] if sub in toks else []
+            sub, args, where = split_git(root, toks)
             if "--no-verify" in toks or (sub == "commit" and "-n" in toks):
                 return ("BLOCKED: --no-verify skips the lefthook gates.\n"
                         "WHY: the fleet's quality gates (fmt/vet/lint pre-commit, make check pre-push) "
@@ -201,7 +252,7 @@ def check_shell(root: str, command: str) -> str | None:
                 specs = refspecs[1:] if len(refspecs) > 1 else []
                 hit = [s for s in specs
                        if re.sub(r"^(HEAD:|\+)?(refs/heads/)?", "", s.split(":")[-1]) in PROTECTED_BRANCHES]
-                implicit = not specs and current_branch(root) in PROTECTED_BRANCHES
+                implicit = not specs and current_branch(where) in PROTECTED_BRANCHES
                 if hit or implicit:
                     return ("BLOCKED: direct push to a protected branch (develop/main).\n"
                             "WHY: this fleet uses GitFlow with branch protection: feature/* -> PR into develop; "

@@ -182,13 +182,24 @@ grep -q 'for d in cmd/\*/' Dockerfile || fail "the Dockerfile does not build eve
 step "green on the empty scaffold"
 arch -run 'TestRuntimeBinary|TestNoGoFilesAtRepoRoot' -v | grep -E '^(--- |ok|PASS)|SKIP'
 
+step "the scaffold's go.mod module is the one the arch rules check"
+grep -qx 'module github.com/claudioed/selftest-svc' go.mod || fail "new-service.sh must set the module path in go.mod"
+arch -run '^TestModulePathMatchesGoMod$' >/dev/null || fail "modulePath and go.mod disagree in a fresh scaffold"
+
+step "sensor 0 red: domain imports application"
+mkdir -p internal/domain/probe internal/application/probe
+printf 'package probe\n' >internal/application/probe/p.go
+printf 'package probe\n\nimport _ "github.com/claudioed/selftest-svc/internal/application/probe"\n' >internal/domain/probe/p.go
+expect_red '^TestHexagonalArchitecture$' 'domain'
+rm -r internal/domain internal/application
+
 step "sensor 1 red: cmd/api imports the in-memory adapters"
 mkdir -p cmd/api
 cat >cmd/api/main.go <<'EOF'
 package main
 
 import (
-	_ "github.com/IQVO/selftest-svc/internal/adapters/outbound/memory"
+	_ "github.com/claudioed/selftest-svc/internal/adapters/outbound/memory"
 )
 
 func main() {}
@@ -200,7 +211,7 @@ cat >cmd/api/main.go <<'EOF'
 package main
 
 import (
-	_ "github.com/IQVO/selftest-svc/internal/adapters/outbound/postgres"
+	_ "github.com/claudioed/selftest-svc/internal/adapters/outbound/postgres"
 )
 
 func main() {}
