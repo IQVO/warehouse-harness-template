@@ -179,6 +179,24 @@ grep -q 'selftest-svc-${CHART_VERSION}.tgz' .github/workflows/ci.yml || fail "ci
 if grep -q 'inventory-storage-\${CHART_VERSION}' .github/workflows/ci.yml; then fail "ci.yml still packages inventory-storage-*.tgz"; fi
 grep -q 'for d in cmd/\*/' Dockerfile || fail "the Dockerfile does not build every cmd/*"
 
+step "observability ships with the scaffold, under its own module (docs/observability.md)"
+for p in outbound/telemetry httpobs outbound/pgtrace kafka/producespan kafka/consumespan; do
+  [[ -d "internal/adapters/$p" ]] || fail "a scaffold must keep internal/adapters/$p"
+done
+[[ -f docs/observability.md ]] || fail "a scaffold must keep docs/observability.md"
+if grep -rn 'claudioed/warehouse-harness-template/' internal; then fail "a scaffold still imports the template module"; fi
+go test ./internal/adapters/... -count=1 || fail "the observability packages are not green in a scaffold"
+
+step "observability sensor red: a binary without telemetry; green with the cmd/api wiring template"
+mkdir -p cmd/api
+printf 'package main\n\nfunc main() {}\n' >cmd/api/main.go
+expect_red '^TestObservability$' 'binary never calls telemetry.Setup'
+sed 's|{{SERVICE_REPO}}|selftest-svc|g' templates/observability/cmd_api_main.go.tmpl >cmd/api/main.go
+go vet ./cmd/api || fail "the cmd/api wiring template does not compile"
+[[ -z "$(gofmt -l cmd)" ]] || fail "the cmd/api wiring template is not gofmt clean"
+expect_green '^TestObservability'
+rm -r cmd
+
 step "green on the empty scaffold"
 arch -run 'TestRuntimeBinary|TestNoGoFilesAtRepoRoot' -v | grep -E '^(--- |ok|PASS)|SKIP'
 

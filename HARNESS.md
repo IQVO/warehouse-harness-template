@@ -79,6 +79,11 @@ already-lived incident, not a hypothetical:
 - **TestMCPAdapterDependencyRule** (conditional, only if `cmd/mcp` exists)
   — ADR-0008: MCP servers are additive inbound adapters. Nothing may
   depend on the MCP package; it may depend only on application+domain.
+- **TestObservability** (`observability_fitness_test.go`, not template-managed)
+  — ADR 0004: the template shipped no telemetry, so new services started blind.
+  Fails on a `cmd/` binary without `telemetry.Setup`/`WithTraceContext`, an
+  unwrapped JSON handler, an untraced pgxpool or an HTTP client without
+  `otelhttp`. Guide: `docs/observability.md`.
 - **TestNoAuthMiddlewareReintroduced** — encodes the fleet-wide
   2026-09-11 static-bearer-auth revert. An agent "helpfully" re-adding
   auth middleware fails CI instead of shipping unreviewed.

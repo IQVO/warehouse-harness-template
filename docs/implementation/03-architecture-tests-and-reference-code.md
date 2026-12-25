@@ -3,16 +3,19 @@
 This page walks through the Go in this repository. For the reason behind each rule (the incidents), read
 [HARNESS.md, fitness functions](../../HARNESS.md#fitness-functions-and-the-incidents-that-motivated-them).
 
-The template is not a service: it has no `cmd/` and no adapters. It ships Go that services receive.
+The template is not a service: it has no `cmd/`, and its only adapters are the observability packages. It ships Go
+that services receive.
 
 | Path | What it is | Compiled here? |
 |---|---|---|
 | [`internal/architecture/`](../../internal/architecture/) | Fitness tests: `go test` files that inspect the source tree | yes |
 | [`internal/domain/shared/gs1/`](../../internal/domain/shared/gs1/) | The one piece of shared domain code | yes |
+| [`internal/adapters/`](../../internal/adapters/) | Observability packages every scaffold keeps ([guide](../observability.md)) | yes |
 | [`templates/`](../../templates/) | `*.tmpl` files a service renders or copies | only via self-tests |
 
-[`go.mod`](../../go.mod) has two direct dependencies: `arch-go` (import rules) and `pgregory.net/rapid` (property
-tests). Code that needs Kafka, the CloudEvents SDK or a database driver exists only in templates and fixtures.
+[`go.mod`](../../go.mod) carries `arch-go` (import rules), `pgregory.net/rapid` (property tests) and what the
+observability packages need (OpenTelemetry, chi, pgx). Code that needs a Kafka client or the CloudEvents SDK exists
+only in templates and fixtures.
 
 ## Three ways a test checks the code
 

@@ -316,6 +316,11 @@ if [[ -f go.mod ]]; then
   sed -i.bak "s|^module github.com/claudioed/warehouse-harness-template$|module github.com/claudioed/${SERVICE_REPO}|" go.mod
   rm -f go.mod.bak
   echo "  substituted go.mod: module github.com/claudioed/${SERVICE_REPO}"
+  # The shipped observability packages (docs/observability.md) import each other under the template's module.
+  if [[ -d internal ]]; then
+    find internal -name '*.go' -exec sed -i.bak "s|github.com/claudioed/warehouse-harness-template/|github.com/claudioed/${SERVICE_REPO}/|g" {} +
+    find internal -name '*.go.bak' -delete
+  fi
 fi
 
 # .gremlins.yaml's {{MEASURED_*}} placeholders are deliberately NOT
