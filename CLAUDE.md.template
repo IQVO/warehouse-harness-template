@@ -30,9 +30,11 @@ NOT own, its richest aggregate (package `{{RICHEST_AGGREGATE}}`) and the binarie
    local copies (`.claude/rules/fleet/context-boundaries.md`).
 5. **An ADR comes first** for a new cross-context contract or any auth. FILL IN: the hard rules that are
    true for THIS repo once its domain exists (each verified in code, an ADR or a fitness test); delete a
-   rule above that stops being true.
+   rule above that stops being true.6. **Observability standard v2** in every binary: `telemetry.Setup`, trace-correlated JSON logs, traced
+   HTTP, Postgres and Kafka (`docs/observability.md`; `TestObservability`).
+
 <!-- kafka:start -->
-6. **Events: CloudEvents 1.0 is MANDATORY** on every Kafka message produced or consumed (structured mode,
+7. **Events: CloudEvents 1.0 is MANDATORY** on every Kafka message produced or consumed (structured mode,
    no flat envelope, no dual-write, no dual-read, no envelope toggle; `TestNoEventEnvelopeToggleOrFlatEnvelope`).
    Build and decode ONLY through `internal/adapters/kafka/cloudevents/` (generated from
    `templates/cloudevents/cloudevents.go.tmpl`); `type` is
@@ -40,7 +42,7 @@ NOT own, its richest aggregate (package `{{RICHEST_AGGREGATE}}`) and the binarie
    `dataschema` exactly as that helper builds them. A breaking payload change is a new `.v2` type, never a
    mutation. Consumers dispatch on the FULL `type`, dedupe on `id`, and skip/DLQ (never crash on) anything
    that fails validation. Full rule: `.claude/rules/integration-events.md`.
-7. **Events leave through the transactional outbox only**: the aggregate save and the encoded CloudEvents
+8. **Events leave through the transactional outbox only**: the aggregate save and the encoded CloudEvents
    commit in one transaction; a relay publishes. Never write to Kafka from a handler or a use case.
 <!-- kafka:end -->
 

@@ -47,6 +47,8 @@ jobs:
         run: python3 tools/test_harness_audit.py
       - name: GS1 package is green on its own (tests, byte-identity digest)
         run: go test ./internal/domain/shared/gs1/ -race -count=1
+      - name: Observability packages every scaffold receives
+        run: go test ./internal/adapters/... -race -count=1
       - name: Consumer contract kit gate (pure comparison) tests
         run: python3 scripts/harness/test_pinned_contract_gate.py
       - name: Pinned-consumers lookup (spec-breaking job's consumer naming) tests

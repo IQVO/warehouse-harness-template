@@ -1,0 +1,83 @@
+// Command api is the observability wiring every binary starts from
+// (docs/observability.md). Register the service's routes on the router.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/claudioed/{{SERVICE_REPO}}/internal/adapters/httpobs"
+	"github.com/claudioed/{{SERVICE_REPO}}/internal/adapters/outbound/telemetry"
+)
+
+const shutdownTimeout = 10 * time.Second
+
+func main() {
+	var level slog.Level
+	_ = level.UnmarshalText([]byte(os.Getenv("LOG_LEVEL"))) // unset or unknown: info.
+	logger := slog.New(telemetry.WithTraceContext(
+		slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("api stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// One name per component: <repo>, <repo>-mcp, <repo>-a2a, ...
+	name := os.Getenv("OTEL_SERVICE_NAME")
+	if name == "" {
+		name = "{{SERVICE_REPO}}"
+	}
+	// Before any pool or client is built, so they bind to the real providers.
+	shutdown, err := telemetry.Setup(ctx, name, os.Getenv("SERVICE_VERSION"), os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := shutdown(flushCtx); err != nil {
+			logger.Warn("telemetry flush failed", "error", err)
+		}
+	}()
+
+	router := chi.NewRouter()
+	httpobs.UseObservability(router, router, name, logger)
+	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
+	router.Get("/healthz", ok)
+	router.Get("/readyz", ok)
+
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	server := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 5 * time.Second}
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+
+	select {
+	case err := <-failed:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	drainCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	return server.Shutdown(drainCtx)
+}
