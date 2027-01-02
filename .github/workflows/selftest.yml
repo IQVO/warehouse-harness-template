@@ -45,6 +45,10 @@ jobs:
         run: python3 tools/test_sync_managed.py
       - name: Fleet audit (the gremlins plain-number threshold sensor)
         run: python3 tools/test_harness_audit.py
+      - name: Fix agent (--dry-run writes nothing to GitHub)
+        run: python3 tools/test_fix_agent.py
+      - name: REST consumer contract template (rendered over a toy gateway; compiles, passes, and R4 type mismatches fail)
+        run: python3 tools/test_rest_contract_template.py
       - name: GS1 package is green on its own (tests, byte-identity digest)
         run: go test ./internal/domain/shared/gs1/ -race -count=1
       - name: Observability packages every scaffold receives
