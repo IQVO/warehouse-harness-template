@@ -27,7 +27,7 @@ import (
 func loadPinnedSpec(t *testing.T) *openapi3.T {
 	t.Helper()
 	loader := openapi3.NewLoader()
-	doc, err := loader.LoadFromDataFile("testdata/{{PRODUCER}}.openapi.yaml")
+	doc, err := loader.LoadFromFile("testdata/{{PRODUCER}}.openapi.yaml")
 	if err != nil {
 		t.Fatalf("pinned spec does not load (did the refresh break it?): %v", err)
 	}
@@ -162,7 +162,7 @@ func TestFieldsWeReadAreSpecified(t *testing.T) {
 	props := schemaRef.Value.Properties
 	required := map[string]bool{}
 	for _, name := range schemaRef.Value.Required {
-		required[name.Value] = true
+		required[name] = true
 	}
 
 	var dto {{RESPONSE_DTO}} // SEARCH-FOR: the gateway's response DTO.
@@ -185,27 +185,33 @@ func TestFieldsWeReadAreSpecified(t *testing.T) {
 			t.Errorf("%q is optional in the spec but the DTO neither uses a pointer nor omitempty — a legitimate omission will zero it silently", name)
 		}
 		// Compatible type: string <-> string, number <-> float32/64 & ints,
-		// boolean <-> bool, array <-> slice, object <-> struct/map.
-		kind := field.Type.Kind()
-		switch prop.Value.Type {
-		case &openapi3.Types{openapi3.TypeString}:
+		// boolean <-> bool, array <-> slice. A pointer is judged by what it
+		// points to.
+		fieldType := field.Type
+		if fieldType.Kind() == reflect.Pointer {
+			fieldType = fieldType.Elem()
+		}
+		kind := fieldType.Kind()
+		specType := prop.Value.Type // *openapi3.Types: compare with Is, never by value
+		switch {
+		case specType.Is(openapi3.TypeString):
 			if kind != reflect.String {
 				t.Errorf("%q is a string in the spec but %v in the DTO", name, kind)
 			}
-		case &openapi3.Types{openapi3.TypeInteger, openapi3.TypeNumber}:
+		case specType.Is(openapi3.TypeInteger), specType.Is(openapi3.TypeNumber):
 			switch kind {
 			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 				reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-				reflect.Float32, reflect.Float64, reflect.Pointer:
+				reflect.Float32, reflect.Float64:
 			default:
 				t.Errorf("%q is numeric in the spec but %v in the DTO", name, kind)
 			}
-		case &openapi3.Types{openapi3.TypeBoolean}:
-			if kind != reflect.Bool && kind != reflect.Pointer {
+		case specType.Is(openapi3.TypeBoolean):
+			if kind != reflect.Bool {
 				t.Errorf("%q is a boolean in the spec but %v in the DTO", name, kind)
 			}
-		case &openapi3.Types{openapi3.TypeArray}:
-			if kind != reflect.Slice && kind != reflect.Pointer {
+		case specType.Is(openapi3.TypeArray):
+			if kind != reflect.Slice {
 				t.Errorf("%q is an array in the spec but %v in the DTO", name, kind)
 			}
 		}

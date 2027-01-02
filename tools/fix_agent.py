@@ -83,6 +83,8 @@ def fix(repo, issue, model, dry, max_attempts):
     num, title = issue["number"], issue["title"]
     n = attempts(repo, num)
     if n >= max_attempts:
+        if dry:
+            return {"repo": repo, "issue": num, "status": "dry-run", "would_label": "needs-human", "attempts": n}
         sh(["gh", "issue", "edit", str(num), "-R", f"{ORG}/{repo}", "--add-label", "needs-human"])
         return {"repo": repo, "issue": num, "status": "needs-human", "attempts": n}
     r = ROOT / repo
